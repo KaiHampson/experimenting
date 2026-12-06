@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Low-poly 3D — Party Asset Lab</title>
+<link rel="stylesheet" href="css/lab.css">
+<style>
+  .lpstage { height: 300px; border-radius: 12px; border: 1px solid #0000001a; cursor: grab; touch-action: pan-y; }
+  .lpstage:active { cursor: grabbing; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script src="js/site.js"></script>
+<main>
+  <h1>Low-poly 3D <span class="muted" style="font-size:16px;font-weight:600">three.js 0.160.0 from a CDN</span></h1>
+  <p class="lead">The fourth style: real 3D models built from primitives (icosahedra, cones, boxes, lathes, extrusions) with seeded vertex jitter. They use the same parameters and palette as the 2D recipes. Each card shows a lineup of variants on turntables. Every model can be downloaded as a <b>GLB</b> file for Blender, Godot, Unity or three.js. The material modes show that one model can take on the other styles.</p>
+  <div class="ctrl"><span class="lab">3D style</span><span class="chips" id="modes"></span></div>
+  <div class="note">
+    <div><b>How good it looks</b>Clean and toy-like: the "low-poly" look is a real art style, not a compromise. Toon + outline matches the flat 2D set closely, so 2D and 3D assets could share one game. The critters and karts look best; crystals and coins catch the light nicely.</div>
+    <div class="cons"><b>Consistency across variants</b>High. Every model uses the same few primitives, jitter amount, palette and lighting, so lineups look like one product line.</div>
+    <div class="edit"><b>Recolour · resize · edit</b>Same parameter style as 2D. Every part is a named primitive, so adding ears or a spoiler is one line. GLB export keeps the parts as separate nodes, ready to edit in Blender.</div>
+    <div class="cant"><b>What I can't do well</b>No sculpted or realistic models, no skinned skeletons or hand-keyed animation (motion is transforms: hop, spin, sway, bank), and no painted UV textures. WebGL lines are 1px, so neon edges can't be thick or bloomed without extra libraries. Each part is its own mesh (~15–40 draw calls per model). Fine here, but a game with 100+ models on a phone should merge parts per material or use instancing.</div>
+  </div>
+  <div id="lp"></div>
+</main>
+<script src="js/core.js"></script>
+<script src="js/lowpoly.js"></script>
+<script src="js/lowpoly-page.js"></script>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+  LAB.lowpolyPage({ THREE, OrbitControls, GLTFExporter });
+</script>
+</body>
+</html>

@@ -25,7 +25,10 @@
     return h >>> 0;
   };
   LAB.rng = function (seed) {
-    const f = mulberry32(typeof seed === 'number' ? seed : LAB.hash(seed));
+    // scramble the seed (murmur3 finaliser) first: nearby seeds otherwise give correlated sequences
+    let h = (typeof seed === 'number' ? seed : LAB.hash(seed)) >>> 0;
+    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
+    const f = mulberry32(h);
     const r = () => f();
     r.f = (a = 0, b = 1) => a + (b - a) * f();
     r.i = (a, b) => Math.floor(a + (b - a + 1) * f());
