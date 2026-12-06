@@ -1,0 +1,48 @@
+{
+ "frameWidth": 50,
+ "frameHeight": 67,
+ "columns": 10,
+ "style": "pixel",
+ "recipe": "kart",
+ "params": {
+  "body": "wedge",
+  "color": "pink",
+  "accent": "sky",
+  "helmet": "blue",
+  "number": 8,
+  "spoiler": true,
+  "chunky": false,
+  "stripe": false,
+  "seed": 16966
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "move",
+   "row": 1,
+   "frames": 8,
+   "fps": 10,
+   "loop": true
+  },
+  {
+   "name": "hit",
+   "row": 2,
+   "frames": 6,
+   "fps": 10.9,
+   "loop": false
+  },
+  {
+   "name": "destroyed",
+   "row": 3,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

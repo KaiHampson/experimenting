@@ -1,0 +1,29 @@
+{
+ "frameWidth": 48,
+ "frameHeight": 48,
+ "columns": 10,
+ "style": "pixel",
+ "recipe": "gem",
+ "params": {
+  "cut": "emerald",
+  "color": "yellow",
+  "size": 0.8500000000000001,
+  "seed": 75837
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "destroyed",
+   "row": 1,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

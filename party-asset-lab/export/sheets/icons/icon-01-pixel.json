@@ -1,0 +1,21 @@
+{
+ "frameWidth": 38,
+ "frameHeight": 38,
+ "columns": 8,
+ "style": "pixel",
+ "recipe": "icon",
+ "params": {
+  "icon": "heart",
+  "color": "red",
+  "seed": 1
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  }
+ ]
+}

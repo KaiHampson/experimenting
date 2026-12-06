@@ -1,0 +1,30 @@
+{
+ "frameWidth": 48,
+ "frameHeight": 48,
+ "columns": 10,
+ "style": "pixel",
+ "recipe": "coin",
+ "params": {
+  "metal": "gold",
+  "symbol": "star",
+  "rim": "dots",
+  "value": 5,
+  "seed": 30557
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 10,
+   "fps": 8.3,
+   "loop": true
+  },
+  {
+   "name": "destroyed",
+   "row": 1,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

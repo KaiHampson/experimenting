@@ -1,0 +1,31 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 53,
+ "columns": 8,
+ "style": "neon",
+ "recipe": "weapon",
+ "params": {
+  "type": "sword",
+  "color": "pink",
+  "accent": "orange",
+  "length": 1.1500000000000001,
+  "scope": false,
+  "seed": 4400
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "attack",
+   "row": 1,
+   "frames": 8,
+   "fps": 13.3,
+   "loop": true
+  }
+ ]
+}

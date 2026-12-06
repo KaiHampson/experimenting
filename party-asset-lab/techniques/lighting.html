@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Light & texture — Party Asset Lab</title>
+<link rel="stylesheet" href="../css/lab.css">
+<style>
+  canvas.wide { display: block; border-radius: 12px; }
+  .row figure { margin: 0; text-align: center; font-size: 12.5px; color: var(--ink2); }
+  .toggles label { background: #fff; border: 1px solid var(--line); padding: 3px 9px; border-radius: 99px; }
+</style>
+</head>
+<body>
+<script src="../js/site.js"></script>
+<main>
+  <h1>Part 2 — Lighting, shadows & textures</h1>
+  <p class="lead">Five techniques that change how the same assets feel: real 2D shadow casting, sprite shadows with a day/night cycle, textures generated from noise, dithering to a limited palette, and SVG filters that turn clean vectors into paper, watercolour or print.</p>
+
+  <section class="card recipe">
+    <header><h3>2D lights with shadow casting</h3><span class="muted">Each light casts rays to every wall corner and builds a visibility polygon. Its radial gradient is clipped to that polygon and added into a light map, which is then multiplied over the scene. Soft shadows average 5 jittered samples. Move the mouse to carry the warm light.</span></header>
+    <div class="toggles" id="lightOpts"></div>
+    <canvas id="light" class="wide"></canvas>
+  </section>
+
+  <section class="card recipe">
+    <header><h3>Sprite shadows & time of day</h3><span class="muted">Projected shadows reuse each sprite's silhouette, flipped, squashed and skewed by the sun's angle. They lengthen at dawn and dusk and fade out at night. Sky, ambient tint, stars, moon and lamp glow all follow the clock. The trees, houses, windmill and critters are recipe sprites.</span></header>
+    <div class="ctrl"><span class="lab">Time</span><input type="range" id="hour" min="0" max="23.99" step="0.01" value="9" style="width:260px"><b id="hourLab"></b>
+      <label class="muted"><input type="checkbox" id="dayAuto" checked> animate</label>
+      <select id="shadowKind"><option value="projected">Projected silhouettes</option><option value="blob">Blob shadows</option></select></div>
+    <canvas id="day" class="wide"></canvas>
+  </section>
+
+  <section class="card recipe">
+    <header><h3>Generative textures</h3><span class="muted">Twelve materials from periodic noise, Voronoi cells and simple maths. Each swatch is a 128px tile repeated, so every texture tiles seamlessly. Use them for floors, UI panels, item skins or backgrounds.</span></header>
+    <div class="ctrl"><button class="btn small" id="texRoll">🎲 New seed</button></div>
+    <div class="row" id="tex"></div>
+  </section>
+
+  <section class="card recipe">
+    <header><h3>Dithering to a limited palette</h3><span class="muted">The same 192×108 image reduced to a few colours. Ordered (Bayer) dithering gives a regular cross-hatch that stays stable in animation; error diffusion (Floyd–Steinberg, Atkinson) looks smoother but crawls when things move. All the palettes are my own.</span></header>
+    <div class="ctrl"><span class="lab">Palette</span><span class="chips" id="palChips"></span></div>
+    <div class="row" id="dith"></div>
+  </section>
+
+  <section class="card recipe">
+    <header><h3>SVG filter looks: paper, ink, watercolour, sketch, riso</h3><span class="muted">The flat SVG assets passed through SVG filter chains (turbulence, displacement, blur, colour matrices, posterising). "Boiling" swaps the noise seed every 130 ms, which reads as a hand-redrawn animation. It's an extra style for menus, story screens or a "storybook" mode.</span></header>
+    <div class="row" id="svgLooks"></div>
+  </section>
+
+  <div class="note">
+    <div><b>How good it looks</b>The shadow-casting lights and the day cycle add the most atmosphere for the least art. Dithering is authentic and charming. The SVG paper and watercolour filters are surprisingly convincing on still images.</div>
+    <div class="cons"><b>Consistency</b>Lighting and filters apply to everything at once, which actually <i>increases</i> consistency: one sun and one paper grain over every asset.</div>
+    <div class="edit"><b>Ease of tuning</b>Light colours, radii, palettes and filter strengths are single numbers. The visibility algorithm is ~25 lines. SVG filter chains are fiddly to design but easy to tweak.</div>
+    <div class="cant"><b>Limits & phone cost</b>Shadow casting is CPU work per light per frame: 3–5 lights are fine, 30 are not. Pre-bake static lights. Animated SVG filters are slow on phones, so use them on menus and stills, or bake them to PNG. Error-diffusion dithering crawls when animated. No normal-mapped or physically based 2D lighting here.</div>
+  </div>
+</main>
+<script src="../js/core.js"></script>
+<script src="../js/render.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/recipes/creatures.js"></script>
+<script src="../js/recipes/buildings.js"></script>
+<script src="../js/recipes/nature.js"></script>
+<script src="../js/recipes/items.js"></script>
+<script src="../js/recipes/icons.js"></script>
+<script src="../js/backgrounds.js"></script>
+<script src="../js/lighting.js"></script>
+</body>
+</html>

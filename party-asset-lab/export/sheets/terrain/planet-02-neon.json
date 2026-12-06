@@ -1,0 +1,22 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 80,
+ "columns": 8,
+ "style": "neon",
+ "recipe": "planet",
+ "params": {
+  "type": "ice",
+  "color": "sky",
+  "accent": "teal",
+  "seed": 68310
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 2,
+   "loop": true
+  }
+ ]
+}

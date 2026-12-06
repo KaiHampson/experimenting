@@ -1,0 +1,39 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 92,
+ "columns": 10,
+ "style": "flat",
+ "recipe": "plant",
+ "params": {
+  "type": "tulip",
+  "petal": "yellow",
+  "petals": 8,
+  "shape": "heart",
+  "height": 1.05,
+  "leaf": "leaf",
+  "seed": 55322
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "hit",
+   "row": 1,
+   "frames": 6,
+   "fps": 10.9,
+   "loop": false
+  },
+  {
+   "name": "destroyed",
+   "row": 2,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

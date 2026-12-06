@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Recipe preview (dev)</title>
+<style>
+  body { margin: 0; font: 12px system-ui, sans-serif; background: #e9e5dc; }
+  .row { display: flex; gap: 4px; padding: 4px; align-items: center; }
+  .row b { width: 60px; }
+  canvas { border-radius: 6px; }
+</style>
+</head>
+<body>
+<div id="out"></div>
+<script src="../js/core.js"></script>
+<script src="../js/render.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/recipes/creatures.js"></script>
+<script src="../js/recipes/ships.js"></script>
+<script src="../js/recipes/vehicles.js"></script>
+<script src="../js/recipes/buildings.js"></script>
+<script src="../js/recipes/nature.js"></script>
+<script src="../js/recipes/items.js"></script>
+<script src="../js/recipes/combat.js"></script>
+<script src="../js/recipes/icons.js"></script>
+<script>
+  // Dev-only page: ?r=critter,monster&n=8&size=110 → variants in each style + animation strips
+  const q = new URLSearchParams(location.search);
+  const ids = (q.get('r') || 'critter').split(',');
+  const n = +(q.get('n') || 8), size = +(q.get('size') || 110);
+  const out = document.getElementById('out');
+  for (const id of ids) {
+    const R = LAB.byId[id];
+    if (!R) { out.insertAdjacentHTML('beforeend', `<p>missing ${id}</p>`); continue; }
+    out.insertAdjacentHTML('beforeend', `<h3 style="margin:6px">${R.name}</h3>`);
+    for (const style of LAB.STYLES) {
+      const row = document.createElement('div'); row.className = 'row';
+      row.innerHTML = `<b>${style}</b>`;
+      for (let i = 0; i < n; i++) {
+        const P = LAB.variant(R, i);
+        const F = LAB.anim.frame(R, P, 'idle', 0, { tight: true });
+        row.appendChild(LAB.render.toCanvas(F, style, size, size, { bg: LAB.render.STYLE_BG[style] }));
+      }
+      out.appendChild(row);
+    }
+    if (q.get('anim') !== '0') for (const style of LAB.STYLES) {
+      const row = document.createElement('div'); row.className = 'row'; row.innerHTML = `<b>${style} anim</b>`;
+      const P = LAB.variant(R, 0);
+      for (const st of LAB.anim.states(R)) {
+        const k = Math.min(LAB.anim.frames(R, st), 6);
+        for (let i = 0; i < k; i++) {
+          const t = (i / k) * LAB.anim.dur(R, st);
+          const F = LAB.anim.frame(R, P, st, t);
+          row.appendChild(LAB.render.toCanvas(F, style, 72, 72, { bg: LAB.render.STYLE_BG[style] }));
+        }
+        row.insertAdjacentHTML('beforeend', '<span style="width:8px"></span>');
+      }
+      out.appendChild(row);
+    }
+  }
+  window.READY = true;
+</script>
+</body>
+</html>
