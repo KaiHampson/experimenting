@@ -1,0 +1,50 @@
+{
+ "frameWidth": 49,
+ "frameHeight": 49,
+ "columns": 10,
+ "style": "pixel",
+ "recipe": "critter",
+ "params": {
+  "body": "wide",
+  "color": "blue",
+  "pattern": "stripes",
+  "eyes": 2,
+  "eyeSize": 1.1,
+  "ears": "round",
+  "mouth": "cat",
+  "tail": "none",
+  "feet": true,
+  "cheeks": false,
+  "seed": 71525
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "move",
+   "row": 1,
+   "frames": 8,
+   "fps": 10,
+   "loop": true
+  },
+  {
+   "name": "hit",
+   "row": 2,
+   "frames": 6,
+   "fps": 10.9,
+   "loop": false
+  },
+  {
+   "name": "destroyed",
+   "row": 3,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

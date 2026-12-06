@@ -1,0 +1,29 @@
+{
+ "frameWidth": 59,
+ "frameHeight": 48,
+ "columns": 10,
+ "style": "pixel",
+ "recipe": "projectile",
+ "params": {
+  "type": "bullet",
+  "color": "blue",
+  "size": 1,
+  "seed": 13229
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 10,
+   "loop": true
+  },
+  {
+   "name": "destroyed",
+   "row": 1,
+   "frames": 10,
+   "fps": 14.3,
+   "loop": false
+  }
+ ]
+}

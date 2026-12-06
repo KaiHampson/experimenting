@@ -1,0 +1,42 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 83,
+ "columns": 10,
+ "style": "flat",
+ "recipe": "house",
+ "params": {
+  "width": 1.1,
+  "floors": 2,
+  "roof": "gable",
+  "wall": "white",
+  "roofColor": "purple",
+  "windows": 3,
+  "shutters": true,
+  "chimney": false,
+  "shop": false,
+  "seed": 94394
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "hit",
+   "row": 1,
+   "frames": 6,
+   "fps": 10.9,
+   "loop": false
+  },
+  {
+   "name": "destroyed",
+   "row": 2,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

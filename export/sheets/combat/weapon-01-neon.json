@@ -1,0 +1,31 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 53,
+ "columns": 8,
+ "style": "neon",
+ "recipe": "weapon",
+ "params": {
+  "type": "blaster",
+  "color": "lime",
+  "accent": "lime",
+  "length": 0.9,
+  "scope": true,
+  "seed": 76131
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  },
+  {
+   "name": "attack",
+   "row": 1,
+   "frames": 8,
+   "fps": 13.3,
+   "loop": true
+  }
+ ]
+}

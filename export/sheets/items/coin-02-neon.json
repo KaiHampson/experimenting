@@ -1,0 +1,30 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 80,
+ "columns": 10,
+ "style": "neon",
+ "recipe": "coin",
+ "params": {
+  "metal": "silver",
+  "symbol": "heart",
+  "rim": "ridged",
+  "value": 7,
+  "seed": 17856
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 10,
+   "fps": 8.3,
+   "loop": true
+  },
+  {
+   "name": "destroyed",
+   "row": 1,
+   "frames": 10,
+   "fps": 9.1,
+   "loop": false
+  }
+ ]
+}

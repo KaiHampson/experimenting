@@ -1,0 +1,29 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 65,
+ "columns": 10,
+ "style": "flat",
+ "recipe": "projectile",
+ "params": {
+  "type": "laser",
+  "color": "lime",
+  "size": 0.9,
+  "seed": 90884
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 10,
+   "loop": true
+  },
+  {
+   "name": "destroyed",
+   "row": 1,
+   "frames": 10,
+   "fps": 14.3,
+   "loop": false
+  }
+ ]
+}

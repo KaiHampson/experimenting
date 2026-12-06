@@ -1,0 +1,26 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 80,
+ "columns": 12,
+ "style": "flat",
+ "recipe": "explosion",
+ "params": {
+  "palette": "plasma",
+  "puffs": 11,
+  "ring": true,
+  "sparks": true,
+  "debris": false,
+  "smoke": true,
+  "size": 0.8,
+  "seed": 59031
+ },
+ "states": [
+  {
+   "name": "boom",
+   "row": 0,
+   "frames": 12,
+   "fps": 13.3,
+   "loop": false
+  }
+ ]
+}

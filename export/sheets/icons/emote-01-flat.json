@@ -1,0 +1,23 @@
+{
+ "frameWidth": 80,
+ "frameHeight": 80,
+ "columns": 8,
+ "style": "flat",
+ "recipe": "emote",
+ "params": {
+  "face": "yellow",
+  "eyes": "happy",
+  "mouth": "smile",
+  "extra": "blush",
+  "seed": 1
+ },
+ "states": [
+  {
+   "name": "idle",
+   "row": 0,
+   "frames": 8,
+   "fps": 5,
+   "loop": true
+  }
+ ]
+}

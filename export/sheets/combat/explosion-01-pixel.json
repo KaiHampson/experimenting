@@ -1,0 +1,26 @@
+{
+ "frameWidth": 73,
+ "frameHeight": 73,
+ "columns": 12,
+ "style": "pixel",
+ "recipe": "explosion",
+ "params": {
+  "palette": "fire",
+  "puffs": 9,
+  "ring": false,
+  "sparks": true,
+  "debris": true,
+  "smoke": false,
+  "size": 0.8500000000000001,
+  "seed": 17820
+ },
+ "states": [
+  {
+   "name": "boom",
+   "row": 0,
+   "frames": 12,
+   "fps": 13.3,
+   "loop": false
+  }
+ ]
+}
