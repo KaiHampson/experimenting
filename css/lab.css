@@ -69,7 +69,7 @@ details.edit summary { cursor: pointer; font-weight: 700; font-size: 14px; }
 pre.json { background: #1d1726; color: #e9e1f7; padding: 10px; border-radius: 10px; font-size: 12px; overflow: auto; max-height: 160px; }
 
 /* tables */
-table.sum { border-collapse: collapse; width: 100%; font-size: 14px; background: #fff; border-radius: 12px; overflow: hidden; }
+table.sum { border-collapse: collapse; width: 100%; font-size: 14px; background: #fff; border-radius: 12px; overflow: clip; }
 table.sum th, table.sum td { padding: 7px 10px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 table.sum th { background: var(--ink); color: #fff; font-size: 12.5px; text-transform: uppercase; letter-spacing: 0.4px; position: sticky; top: 50px; }
 table.sum tr.grp td { background: #f0eadf; font-weight: 800; font-size: 13px; }

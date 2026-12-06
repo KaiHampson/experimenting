@@ -187,7 +187,7 @@
     if (J.shake && G.trauma > 0) { const s = G.trauma * G.trauma, n = (f) => Math.sin(G.t * f) * Math.cos(G.t * f * 0.71); x.translate(W / 2 + n(53) * 16 * s, H / 2 + n(61) * 16 * s); x.rotate(n(37) * 0.035 * s); x.translate(-W / 2, -H / 2); }
     x.drawImage(S.bg, -20, -20, W + 40, H + 40);
     const shadow = (X, Y, w) => { if (style === 'neon') return; x.fillStyle = 'rgba(29,23,38,.22)'; x.beginPath(); x.ellipse(R(X), R(Y), w, w * 0.32, 0, 0, TAU); x.fill(); };
-    const fr = (arr, ph = 0) => arr[Math.floor((G.t * 6 + ph) % arr.length)];
+    const fr = (arr, ph = 0) => { const n = arr.length, i = Math.floor(G.t * 6 + ph) % n; return arr[(i + n) % n] || arr[0]; }; // phase can go negative
     const blit = (img, X, Y, sx = 1, sy = 1, rot = 0) => { const w = img.lw, h = img.lh; x.save(); x.translate(R(X), R(Y)); if (rot) x.rotate(rot); x.scale(sx, sy); x.drawImage(img, -w / 2, -h, w, h); x.restore(); };
     // coins under everything else
     for (const c of G.coins) { if (J.glow) { x.globalCompositeOperation = 'lighter'; x.drawImage(glow('#ffc533'), c.x - 22, c.y - 22, 44, 44); x.globalCompositeOperation = 'source-over'; } blit(fr(S.coin, c.t * 10), c.x, c.y + 13); }

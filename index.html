@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party Asset Lab — what can be drawn in code</title>
+<link rel="stylesheet" href="css/lab.css">
+<style>
+  #hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 18px 0 8px; }
+  #hero figure { margin: 0; }
+  #hero canvas { display: block; border-radius: 14px; border: 1px solid #0000001a; }
+  #hero figcaption { font-weight: 700; font-size: 14px; margin-top: 6px; text-align: center; }
+  @media (max-width: 760px) { #hero { grid-template-columns: 1fr; } }
+  .pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
+  .pages a.card { display: block; text-decoration: none; color: var(--ink); transition: transform .12s, box-shadow .12s; }
+  .pages a.card:hover { transform: translateY(-2px); box-shadow: 0 5px 0 var(--ink); }
+  .pages a.card b { display: block; font-size: 16.5px; margin-bottom: 3px; }
+  .pages a.card span { font-size: 13.5px; color: var(--ink2); }
+  .pages a.card em { display: inline-block; font-style: normal; font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #fff; background: var(--accent2); border-radius: 99px; padding: 1px 8px; margin-bottom: 6px; }
+  .pages a.card em.p2 { background: #3fbb6c; }
+  .pages a.card em.files { background: #ffb020; color: var(--ink); }
+  .recs { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+  .recs .card h3 { display: flex; gap: 8px; align-items: center; }
+  .recs .card h3 i { font-style: normal; font-size: 12px; font-weight: 800; padding: 2px 8px; border-radius: 99px; border: 1.5px solid var(--ink); }
+  .recs ul, .limits ul { margin: 6px 0 0; padding-left: 18px; font-size: 14.5px; }
+  .recs li, .limits li { margin: 3px 0; }
+  .limits { border-left: 5px solid var(--accent); }
+  @media (max-width: 760px) { .tablewrap { overflow-x: auto; } .tablewrap table.sum th { position: static; } }
+  table.sum td:first-child { font-weight: 600; }
+  table.sum td.muted { font-size: 13px; }
+</style>
+</head>
+<body>
+<script src="js/site.js"></script>
+<main>
+  <h1>Party Asset Lab</h1>
+  <p class="lead">A sampler of what I can make <b>entirely in code</b> for a multiplayer party game: no image generation, no downloaded or stock assets. Everything is plain HTML, CSS and JavaScript with no build step. The only library is three.js 0.160.0, pinned, from a CDN. It's a menu to choose from, not a finished design.</p>
+  <p class="muted">Below: the same six sprites drawn live by three renderers. Each sprite is one list of shapes produced by a recipe from a few parameters; the critter steps through its idle, move, hit and destroyed animations.</p>
+  <div id="hero"></div>
+
+  <h2>What's here</h2>
+  <div class="pages">
+    <a class="card" href="assets.html"><em>Part 1</em><b>Assets</b><span>25 parametric 2D recipes: creatures, ships with thrusters and damage, vehicles, buildings, nature, items, projectiles, weapons, explosions, icons, emotes, plus tiles, a tile map, parallax space and landscapes. Each one in 3 styles with idle, move, hit and destroyed animations, a variant wall, a live editor, and honest notes per category.</span></a>
+    <a class="card" href="lowpoly.html"><em>Part 1</em><b>Low-poly 3D</b><span>Nine three.js builders (critter, tree, rock, kart, ship, house, coin, gem, crate) in flat, toon and neon materials. GLB export, plus baking the 3D models down to 2D sprites (8 directions, pixel or smooth).</span></a>
+    <a class="card" href="techniques/juice.html"><em class="p2">Part 2</em><b>Juice</b><span>An auto-playing arena with toggles for particles, trails, screen shake, hit flash, hit-stop, score pops, squash and stretch, glow and CRT. Switch them on one at a time to feel each one.</span></a>
+    <a class="card" href="techniques/lighting.html"><em class="p2">Part 2</em><b>Light &amp; texture</b><span>2D lights with shadow casting, a day–night cycle, seamless generative textures, palette dithering, and SVG filter looks (paper and ink, watercolour, boiling sketch, riso print).</span></a>
+    <a class="card" href="techniques/shaders.html"><em class="p2">Part 2</em><b>3D &amp; shaders</b><span>A three.js island with a custom water shader (waves, foam, fresnel) and a fire shader, plus day, sunset and night lighting and two full-screen 2D shaders. The shader source is shown on the page.</span></a>
+    <a class="card" href="techniques/ui.html"><em class="p2">Part 2</em><b>UI kit</b><span>The same button, panel, live scoreboard, round timer and toast built once and restyled five ways: flat, pixel (with a bitmap font drawn in code), neon, low-poly and sketch.</span></a>
+    <a class="card" href="techniques/audio.html"><em class="p2">Part 2</em><b>Sound</b><span>15 game sounds synthesised with Web Audio (coin, jump, laser, explosion, splat, countdown, win jingle…). Mutate any of them for variety, generate random ones by category, download as WAV.</span></a>
+    <a class="card" href="export/index.html"><em class="files">Files</em><b>Exported files</b><span>843 files (18 MB) rendered headlessly: SVG and pixel PNG for every variant, PNG sprite sheets with JSON frame data, seamless tiles, parallax layers, GLB models, turntable strips and WAV sounds, plus a manifest. Regenerate with <code>node tools/export.mjs</code>.</span></a>
+  </div>
+
+  <h2>Summary</h2>
+  <p class="muted">Ratings out of 5. <b>Consistency</b> means how well variants match each other and the rest of the set. <b>Phone perf.</b> is my estimate from how the code works and from desktop measurements (the juice arena holds 60 fps in all three styles in headless Chromium). I have not tested on a real phone, so treat that column as a forecast. <b>Ease of editing</b> covers recolouring, resizing and changing the design.</p>
+  <div class="tablewrap"><table class="sum" id="sum"></table></div>
+
+  <h2>My recommendation</h2>
+  <p class="lead">Pick <b>one main style</b>. The first two below share the same shape data, so supporting both costs almost nothing.</p>
+  <div class="recs">
+    <div class="card"><h3>Flat vector + outline <i>main style</i></h3><ul>
+      <li>Most readable on a small phone screen: thick ink outlines and flat colours separate characters from busy backgrounds at a glance.</li>
+      <li>Every recipe looks best in it. It's the style I can push furthest without it looking cheap.</li>
+      <li>Player colours are one parameter, and SVG keeps assets sharp at any size.</li>
+      <li>The cheapest style to draw. Pre-render to canvases or sprite sheets and phones won't notice.</li>
+      <li>The flat UI kit, emotes and icons already match it.</li></ul></div>
+    <div class="card"><h3>Neon line art <i>second theme</i></h3><ul>
+      <li>Drawn from the same shape lists as flat, so it's a free alternate look rather than a second set of art.</li>
+      <li>Strongest for space or arena modes, night levels and "final round" moments. Ships and explosions look great in it.</li>
+      <li>The glow costs fill-rate. On phones, use the exported sprite sheets (glow baked in) instead of live blur.</li></ul></div>
+    <div class="card"><h3>Low-poly toon 3D <i>only if 3D</i></h3><ul>
+      <li>If the game wants a 3D camera (kart racing, a board on a table, an island), toon shading plus outlines matches the flat 2D UI and icons.</li>
+      <li>Real models with GLB export. The same models can be baked to 2D sprites, so 2D and 3D can share assets.</li>
+      <li>More work per feature and heavier on phones than 2D. Keep the counts modest.</li></ul></div>
+  </div>
+  <p class="muted">Pixel art is a solid alternative to flat if you want a retro identity, and the pixel tiles are the best tiles here. But it needs a fixed pixel scale everywhere (sprites, UI, font) and small details like emote faces suffer. I'd pick flat <i>or</i> pixel, not both.</p>
+
+  <h2>What's out of reach</h2>
+  <div class="card limits"><ul>
+    <li><b>Painterly or detailed illustration.</b> No splash art, character portraits, concept art or hand-drawn textures. Code-drawn art is built from shapes, so it stays clean and graphic.</li>
+    <li><b>Frame-by-frame character acting.</b> Animation here is procedural: parts bob, squash, tilt, blink and fly apart by formula. Real walk cycles with weight, or expressive acting, need an animator.</li>
+    <li><b>Realistic or rigged 3D characters.</b> No skinned skeletons, PBR texture sets or motion capture. My 3D is primitives with jitter and flat or toon materials.</li>
+    <li><b>Recorded or produced audio.</b> No voices, crowd cheers, real instruments or foley, and no mixed soundtrack. Retro synth SFX and short chiptune jingles only.</li>
+    <li><b>Custom typefaces.</b> Only a 5×7 bitmap font and a chunky stroke font for numbers and short labels. Body text should use system fonts, or a licensed font you add.</li>
+    <li><b>Judging taste on my own.</b> I check every page with headless screenshots, but I can miss subtle issues of feel, readability on a real phone, or whether something is funny. That needs your eyes and playtests.</li>
+  </ul></div>
+
+  <h2>How it's built</h2>
+  <p>Each 2D recipe (<code>js/recipes/*.js</code>) turns parameters plus an animation time into a list of polygons and lines with a few flags (outline, shadow, glow, highlight). Three renderers in <code>js/render.js</code> draw that list as flat SVG or canvas, as neon glow lines, or rasterised to a low-res pixel grid with a limited palette and 1px ink outlines. Variants come from a seeded RNG, so <i>critter #7</i> is always the same critter. The 3D builders are in <code>js/lowpoly.js</code>, the synth is <code>js/sfx.js</code>, and the exporter is <code>tools/export.mjs</code>. See the README to run or regenerate.</p>
+</main>
+<script src="js/core.js"></script>
+<script src="js/render.js"></script>
+<script src="js/anim.js"></script>
+<script src="js/recipes/creatures.js"></script>
+<script src="js/recipes/ships.js"></script>
+<script src="js/recipes/vehicles.js"></script>
+<script src="js/recipes/buildings.js"></script>
+<script src="js/recipes/nature.js"></script>
+<script src="js/recipes/items.js"></script>
+<script src="js/recipes/combat.js"></script>
+<script src="js/recipes/icons.js"></script>
+<script src="js/notes.js"></script>
+<script src="js/hub.js"></script>
+</body>
+</html>

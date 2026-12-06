@@ -11,7 +11,7 @@
     const k = peak > 0 ? (h * 0.46) / peak : 0, step = d.length / w;
     x.fillStyle = '#4e6ff0';
     for (let i = 0; i < w; i++) { let mn = 0, mx = 0; for (let j = Math.floor(i * step); j < Math.floor((i + 1) * step); j++) { mn = Math.min(mn, d[j]); mx = Math.max(mx, d[j]); } x.fillRect(i, h / 2 - mx * k, 1, Math.max(1, (mx - mn) * k)); }
-    x.fillStyle = '#4a4258'; x.font = '11px system-ui'; x.fillText(buf.duration.toFixed(2) + ' s', 6, 13);
+    x.font = '11px system-ui'; const lab = buf.duration.toFixed(2) + ' s', lw = x.measureText(lab).width; x.fillStyle = '#f0eadfe6'; x.fillRect(2, 2, lw + 8, 15); x.fillStyle = '#4a4258'; x.fillText(lab, 6, 13);
     return buf;
   }
   const download = (name, blob) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
