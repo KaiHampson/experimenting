@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>3D & shaders — Party Asset Lab</title>
+<link rel="stylesheet" href="../css/lab.css">
+<style>
+  #island canvas { display: block; border-radius: 14px; cursor: grab; }
+  pre.src { background: #1d1726; color: #e9e1f7; padding: 12px; border-radius: 10px; font-size: 11.5px; overflow: auto; max-height: 320px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script src="../js/site.js"></script>
+<main>
+  <h1>Part 2 — A three.js scene & small shaders</h1>
+  <p class="lead">A low-poly island built in code: a jittered height field with vertex colours, then the trees, rocks, house and hopping critters from the low-poly builders. The water and the campfire are custom GLSL shaders. The water reads the island's height (baked into a texture) to colour shallow and deep water and to draw animated foam rings at the shore. Drag to orbit.</p>
+  <section class="card recipe">
+    <div class="ctrl"><span class="lab">Time of day</span><span class="chips" id="times"></span>
+      <span class="lab" style="margin-left:12px">Wave height</span><input type="range" id="waveAmp" min="0" max="0.4" step="0.01" value="0.12">
+      <span class="lab" style="margin-left:12px">Fire turbulence</span><input type="range" id="fireTurb" min="0.3" max="1.6" step="0.01" value="0.95"></div>
+    <div id="island"></div>
+    <details style="margin-top:10px"><summary class="muted"><b>Water shader source (GLSL)</b>: toon bands, depth colour from a height texture, shore foam, sparkles, horizon fresnel</summary><pre class="src" id="src-water"></pre></details>
+  </section>
+  <div class="grid2">
+    <section class="card">
+      <h3>Top-down water for a 2D game</h3>
+      <p class="muted">Animated Voronoi edges give caustics, quantised to three toon bands, with a wavy foam line and a sand edge. One full-screen quad: ideal under a 2D tile map.</p>
+      <div id="caustics"></div>
+      <div class="ctrl"><span class="lab">Scale</span><input type="range" id="cScale" min="2" max="10" step="0.1" value="5"></div>
+      <details><summary class="muted"><b>Source</b></summary><pre class="src" id="src-caustic"></pre></details>
+    </section>
+    <section class="card">
+      <h3>Toon flame (fire, plasma, toxic, magic)</h3>
+      <p class="muted">fbm noise scrolls upward through a teardrop mask, and the result is cut into three hard colour steps. The same shader lights the island campfire. Its palettes match the explosion recipe.</p>
+      <div id="flame2d"></div>
+      <div class="ctrl"><span class="lab">Palette</span><span class="chips" id="flamePals"></span></div>
+      <details><summary class="muted"><b>Source</b></summary><pre class="src" id="src-fire"></pre></details>
+    </section>
+  </div>
+  <div class="note" style="margin-top:18px">
+    <div><b>How good it looks</b>Stylised shaders like these (toon water, stepped fire) are a sweet spot for code: they look intentional and polished, and match the flat and low-poly styles. The island reads as a cosy party-game hub.</div>
+    <div class="cons"><b>Consistency</b>Everything shares one light rig and palette. Time-of-day changes every colour together, so the scene stays coherent.</div>
+    <div class="edit"><b>Ease of working</b>Shaders are short (20–40 lines) but tuning is trial and error, and debugging GLSL is harder than JS. three.js handles everything else.</div>
+    <div class="cant"><b>Limits & phone cost</b>No realistic water (reflections, refraction, simulation) and no volumetric smoke. The scene uses ~4k island triangles, a 160×160 water grid, soft shadows and three WebGL canvases. Fine on recent phones; on older ones, drop shadows and the water grid size. The CDN-loaded three.js is ~650 KB.</div>
+  </div>
+</main>
+<script src="../js/core.js"></script>
+<script src="../js/render.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/backgrounds.js"></script>
+<script src="../js/lowpoly.js"></script>
+<script src="../js/shaders.js"></script>
+<script type="module">
+  import * as THREE from 'three';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  LAB.shadersPage({ THREE, OrbitControls });
+</script>
+</body>
+</html>

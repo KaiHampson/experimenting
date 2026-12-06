@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Juice — Party Asset Lab</title>
+<link rel="stylesheet" href="../css/lab.css">
+<style>
+  #arena { display: block; border-radius: 14px; touch-action: none; box-shadow: 0 6px 0 #1d172622; cursor: crosshair; }
+  .toggles label { background: #fff; border: 1px solid var(--line); padding: 3px 9px; border-radius: 99px; }
+</style>
+</head>
+<body>
+<script src="../js/site.js"></script>
+<main>
+  <h1>Part 2 — Juice</h1>
+  <p class="lead">"Juice" is the feedback that makes a hit <i>feel</i> like a hit. The arena below plays itself (move the mouse or drag a finger over it to steer). Every effect is a toggle: press <b>All off</b>, then <b>All on</b>, to feel the difference. The creatures, coins and shots are the same recipe assets, pre-rendered per style when the page loads.</p>
+  <div class="ctrl"><span class="lab">Style</span><span class="chips" id="styles"></span>
+    <button class="btn small" id="allOn">All on</button><button class="btn small" id="allOff">All off</button><button class="btn small" id="pause">❚❚ Pause</button>
+    <span class="muted" id="stat"></span></div>
+  <div class="toggles" id="toggles"></div>
+  <div><canvas id="arena"></canvas></div>
+  <h2>What each effect is, in code</h2>
+  <div class="grid3">
+    <div class="card"><h3>Particles & confetti</h3><p class="muted">An array of <code>{x, y, vx, vy, life}</code>. Sparks are short streaks along their velocity, puffs grow and fade, and confetti spins with a cos-scaled height so it looks like flat paper flipping. ~20 lines.</p></div>
+    <div class="card"><h3>Screen shake</h3><p class="muted">A "trauma" value from 0 to 1 that hits add to and time drains. Offset and a tiny rotation scale with trauma², so small hits barely move the screen and big ones really kick. Smooth noise, not random jumps.</p></div>
+    <div class="card"><h3>Hit-stop</h3><p class="muted">Freeze the simulation for 35 ms on a hit and 90 ms on a kill, while still drawing. It's the cheapest effect here and one of the most powerful: impacts feel heavy.</p></div>
+    <div class="card"><h3>Hit flash</h3><p class="muted">A white silhouette of each sprite frame, made once with <code>source-in</code> compositing, and swapped in for 90 ms.</p></div>
+    <div class="card"><h3>Squash & stretch</h3><p class="muted">Non-uniform scale that springs back. The shooter squashes on each shot, enemies squash when hit, and the walk gets a bob.</p></div>
+    <div class="card"><h3>Score pops & bumps</h3><p class="muted">"+100" text with a back-ease overshoot that floats up. Coins pop out, then home in on the score, which counts up smoothly and bumps when they arrive. Combos multiply the score.</p></div>
+    <div class="card"><h3>Trails</h3><p class="muted">The last 7 positions drawn as a tapering, fading stroke.</p></div>
+    <div class="card"><h3>Glow</h3><p class="muted">One pre-rendered radial-gradient sprite per colour, drawn with additive (<code>lighter</code>) blending. Much cheaper than a blur filter, so it's safe on phones.</p></div>
+    <div class="card"><h3>CRT</h3><p class="muted">Scanlines every 3px, a vignette, faint flicker and a 2px additive colour fringe. It's a style choice: it suits retro and neon, but it's noise in the flat style.</p></div>
+  </div>
+  <div class="note" style="margin-top:18px">
+    <div><b>How good it looks</b>This is where code excels: juice is pure maths and timing, and it lifts plain assets the most. The same effects carry over to all three styles. Pixel mode renders at 320×180 and scales up, so the particles become chunky squares.</div>
+    <div class="cons"><b>Consistency</b>Every effect is driven by a handful of constants (shake strength, freeze times, particle counts), so the whole game can share one "feel" table.</div>
+    <div class="edit"><b>Ease of tuning</b>Very easy: each effect is ~10–30 lines and independent. The hard part is restraint. Too much shake and flash makes a party game tiring to watch.</div>
+    <div class="cant"><b>Limits</b>Hundreds of particles plus glow per frame is fine on desktop. On low-end phones, keep particles under ~200 and skip the CRT pass. There's no physics engine here; ragdolls or rigid bodies would need a library.</div>
+  </div>
+</main>
+<script src="../js/core.js"></script>
+<script src="../js/render.js"></script>
+<script src="../js/anim.js"></script>
+<script src="../js/recipes/creatures.js"></script>
+<script src="../js/recipes/items.js"></script>
+<script src="../js/recipes/combat.js"></script>
+<script src="../js/recipes/nature.js"></script>
+<script src="../js/recipes/icons.js"></script>
+<script src="../js/backgrounds.js"></script>
+<script src="../js/pixelfont.js"></script>
+<script src="../js/sfx.js"></script>
+<script src="../js/juice.js"></script>
+</body>
+</html>
