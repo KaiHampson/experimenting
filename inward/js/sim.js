@@ -517,7 +517,7 @@
       const strength = Math.round(nestStrength(s, w) * C.raidFrac * (1 + s.hunger / 120)), t1 = T + Math.max(0.4, pick.d / C.raidSpeed);
       s.missions.push({ id: s.nextId++, raid: true, owner: -1, from: w.id, victim: pick.p.id, strength, ships: {}, t0: T, t1, phase: 'out', fromPos: pos[w.id], to: homePos(pick.p, t1, s) });
       w.raidCd = C.raidCooldown;
-      log(s, 'raidwarn', `Raiders leave ${w.name} for ${pick.p.name} (strength ${strength}, arriving in ${Math.max(1, Math.round((t1 - T) * 4) / 4)} months).`, { p: pick.p.id, w: w.id });
+      log(s, 'raidwarn', `Raiders leave ${w.name} for ${pick.p.name} (strength ${strength}, arriving in ${((m) => m === 1 ? '1 month' : m + ' months')(Math.max(1, Math.round((t1 - T) * 4) / 4))}).`, { p: pick.p.id, w: w.id });
     }
     // orbits sink; the Scourge's Hunger pulls harder, lit Ring segments ease it
     for (const p of s.players) {
