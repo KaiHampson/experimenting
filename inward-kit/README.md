@@ -31,7 +31,7 @@ The `js` files are classic scripts that attach to `window.INWARD`, so they work 
 
 1. **Flat faces, few of them.** Parts are boxes, tapered boxes, cones, low-segment cylinders and extruded outlines. Normals are per-face, so every facet catches light on its own.
 2. **Toon bands.** `MeshToonMaterial` with a 2-, 3- or 4-step ramp. Colour comes from vertex colours, so a whole ship is one material.
-3. **Black ink.** An outline goes around every solid part. It is near-black (`#0e0a16`), and the sky is kept mid-indigo so the ink still reads against it.
+3. **Black ink, only when it helps.** An outline goes around every solid part. It is near-black (`#0e0a16`), and the sky is kept mid-indigo so the ink still reads against it. Ink fades out on anything small on screen: a ship a few pixels across has none, and gets its full line as you zoom in. That keeps a board full of ships calm.
 4. **Glows have no ink.** Engine flames, cockpits, Blight veins and the black-hole disk are unlit or additive and carry no outline, so they read as light.
 
 ## The two outline methods
@@ -39,6 +39,7 @@ The `js` files are classic scripts that attach to `window.INWARD`, so they work 
 **Inverted hull (the default).** Each model gets a second mesh drawn back faces only, in ink colour, pushed outward along a smoothed normal.
 - `hull` pushes by a fixed number of screen pixels, so lines stay the same weight at any zoom.
 - `hull-world` pushes by a fixed world distance, so lines thin out with distance like an inked model.
+- Each hull carries its model's radius (`aRad`). The shader works out how many pixels that radius covers and fades the line between `K.S.lod[0]` and `K.S.lod[1]` pixels (default 9 to 22). `K.set({ lod: [0, 0] })` inks everything.
 - The smoothed normal is stored in an `outlineNormal` attribute: the face normals averaged per corner position. Hard-edged boxes stay closed this way instead of cracking at the corners.
 - It works with instancing, so a 900-ship fleet still costs one extra draw call per ship class.
 - Its weakness: it only draws silhouettes, not creases inside a shape.
@@ -71,7 +72,7 @@ K.render(renderer, scene, camera, seconds);
 
 - `K.part(parent, geometry, colour, { p, r, s, glow, add, noOutline, attrs })` adds one coloured part. Parts can sit inside groups (`K.grp`), and mirrored groups (scale −1) are handled.
 - `K.model(build)` bakes every part into at most four merged geometries: `body`, `glow`, `add` and `hull`. It also returns `size`, `radius` and `tris`.
-- `K.set({ method, px, bands, ink })` changes the look everywhere at once.
+- `K.set({ method, px, bands, ink, lod })` changes the look everywhere at once.
 - `INWARD.makeShips(K).bake('dart', { tier: 2, color: '#ff8a3d' })` returns a baked ship. Classes: `skiff`, `dart`, `warden`, `lantern`, `tender`, `sunbreaker`, `ringwright`. Scourge: `spore`, `raider`, `heart`, `nest`. Results are cached.
 - `INWARD.makeSpace(K, ships).planet('garden', seed, { radius, blight })` returns `{ group, setBlight(0..1) }`. Types: `ice`, `gas`, `moon`, `garden`, `ruins`, `lava`.
 
@@ -88,5 +89,6 @@ Spreading Blight is one uniform change, with no rebuild.
 
 - No GLB export in this kit. The Party Asset Lab in this repository has an exporter if one is needed.
 - The edge pass makes every frame three passes. On weak phones, keep it to close-ups.
+- The size fade applies to the hull only. The screen-space edge pass still inks small ships, so keep it for close-ups.
 - Blight crystals are left out of the edge pass, because the pass cannot see vertex-shader growth. They keep their hull outline.
 - Frame rates on the demo's stats line were measured with software rendering in a headless browser. A real GPU will be much faster.

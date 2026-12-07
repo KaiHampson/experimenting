@@ -106,7 +106,7 @@
     function grp(parent, p, r, s) { const g = new THREE.Group(); if (p) g.position.set(...p); if (r) g.rotation.set(...r); if (s != null) typeof s === 'number' ? g.scale.setScalar(s) : g.scale.set(...s); parent.add(g); return g; }
 
     /* ---------- materials ---------- */
-    const U = { uInk: { value: col(PAL.ink) }, uPx: { value: 2.6 }, uWorld: { value: 0.035 }, uScreen: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 } };
+    const U = { uInk: { value: col(PAL.ink) }, uPx: { value: 2.6 }, uWorld: { value: 0.035 }, uScreen: { value: 1 }, uRes: { value: new THREE.Vector2(1, 1) }, uLod: { value: new THREE.Vector2(9, 22) }, uTime: { value: 0 } };
     const ramps = {};
     function ramp(n) { // toon light ramp: n hard bands, or 0 for a soft 24-step ramp
       if (ramps[n]) return ramps[n];
@@ -119,9 +119,11 @@
     function toon(o = {}) { const m = new THREE.MeshToonMaterial(Object.assign({ vertexColors: true, gradientMap: ramp(S.bands) }, o)); toonMats.add(m); return m; }
 
     // ink hull: back faces only, pushed out along the smoothed normal. GROW: parts scale out of a base point as uBlight passes their seed.
+    // Ink fades with on-screen size: aRad is the model's radius, so a ship that is a few pixels across gets no line
+    // (uLod.x) and a full line once it is uLod.y pixels in radius. Geometry without aRad reads 0 and always gets a line.
     const HULL_VS = `
-      attribute vec3 outlineNormal;
-      uniform float uPx; uniform float uWorld; uniform float uScreen; uniform vec2 uRes;
+      attribute vec3 outlineNormal; attribute float aRad;
+      uniform float uPx; uniform float uWorld; uniform float uScreen; uniform vec2 uRes; uniform vec2 uLod;
       #ifdef GROW
       attribute float aSeed; attribute vec3 aBase; uniform float uBlight;
       #endif
@@ -136,20 +138,32 @@
         #endif
         vec4 mv = modelViewMatrix * wp;
         vec3 nv = normalize(mat3(modelViewMatrix) * n);
+        float k = 1.0;
+        if (aRad > 0.0) {
+          mat4 M = modelViewMatrix;
+          #ifdef USE_INSTANCING
+          M = M * instanceMatrix;
+          #endif
+          vec4 cv = M * vec4(0.0, 0.0, 0.0, 1.0); float sc = length(M[0].xyz);
+          float z = projectionMatrix[3][3] > 0.5 ? 1.0 : max(-cv.z, 1e-3);
+          float rpx = aRad * sc * projectionMatrix[1][1] * uRes.y * 0.5 / z;
+          k = smoothstep(uLod.x, uLod.y, rpx);
+        }
         if (uScreen > 0.5) {
           vec4 c = projectionMatrix * mv;
           vec2 d = (projectionMatrix * vec4(nv, 0.0)).xy; float L = length(d);
           d = L > 1e-5 ? d / L : vec2(0.0);
-          c.xy += d * uPx * 2.0 / uRes * c.w;
+          c.xy += d * uPx * k * 2.0 / uRes * c.w;
           gl_Position = c;
-        } else { mv.xyz += nv * uWorld; gl_Position = projectionMatrix * mv; }
+        } else { mv.xyz += nv * uWorld * k; gl_Position = projectionMatrix * mv; }
+        if (k < 0.02) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         #ifdef GROW
         if (gr < 0.01) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         #endif
       }`;
     const HULL_FS = `uniform vec3 uInk; void main() { gl_FragColor = vec4(uInk, 1.0);\n#include <colorspace_fragment>\n}`;
     function hullMaterial(extra) {
-      return new THREE.ShaderMaterial({ uniforms: Object.assign({ uInk: U.uInk, uPx: U.uPx, uWorld: U.uWorld, uScreen: U.uScreen, uRes: U.uRes }, extra ? extra.uniforms : {}), defines: extra ? extra.defines : {}, vertexShader: HULL_VS, fragmentShader: HULL_FS, side: THREE.BackSide });
+      return new THREE.ShaderMaterial({ uniforms: Object.assign({ uInk: U.uInk, uPx: U.uPx, uWorld: U.uWorld, uScreen: U.uScreen, uRes: U.uRes, uLod: U.uLod }, extra ? extra.uniforms : {}), defines: extra ? extra.defines : {}, vertexShader: HULL_VS, fragmentShader: HULL_FS, side: THREE.BackSide });
     }
     // flames: additive vertex colours that flicker per instance
     const addMat = new THREE.ShaderMaterial({
@@ -163,7 +177,8 @@
           gl_Position = projectionMatrix * modelViewMatrix * wp; }`,
       fragmentShader: `varying vec3 vC; varying float vF; void main() { gl_FragColor = vec4(vC * vF, 1.0);\n#include <colorspace_fragment>\n}`,
     });
-    const S = { method: 'hull', px: 2.6, bands: 3, ink: PAL.ink };
+    // lod: on-screen radius in pixels where ink starts and where it is full; [0, 0] inks everything
+    const S = { method: 'hull', px: 2.6, bands: 3, ink: PAL.ink, lod: [9, 22] };
     const M = { body: null, glow: new THREE.MeshBasicMaterial({ vertexColors: true }), add: addMat, hull: hullMaterial() };
     M.body = toon();
 
@@ -241,6 +256,8 @@
       }
       const box = new THREE.Box3(); for (const k of ['body', 'glow']) if (res[k]) { res[k].computeBoundingBox(); box.union(res[k].boundingBox); }
       res.box = box; res.size = box.getSize(new THREE.Vector3()); res.radius = res.body ? res.body.boundingSphere.radius : 1;
+      // the model's reach from its own origin, for the ink fade
+      if (res.hull) { let r = 0.05; const v = new THREE.Vector3(); for (const k of ['body', 'glow']) if (res[k]) { const p = res[k].attributes.position; for (let i = 0; i < p.count; i++) r = Math.max(r, v.fromBufferAttribute(p, i).length()); } res.hull.setAttribute('aRad', new THREE.BufferAttribute(new Float32Array(res.hull.attributes.position.count).fill(r), 1)); }
       res.tris = ['body', 'glow', 'add'].reduce((s, k) => s + (res[k] ? res[k].attributes.position.count / 3 : 0), 0);
       return res;
     }
@@ -326,7 +343,7 @@
     let edges = null;
     function set(o) {
       Object.assign(S, o);
-      U.uPx.value = S.px; U.uWorld.value = S.px * 0.014; U.uScreen.value = S.method === 'hull-world' ? 0 : 1; U.uInk.value.set(S.ink);
+      U.uPx.value = S.px; U.uWorld.value = S.px * 0.014; U.uScreen.value = S.method === 'hull-world' ? 0 : 1; U.uInk.value.set(S.ink); U.uLod.value.set(S.lod[0], Math.max(S.lod[1], S.lod[0] + 0.01));
       for (const m of toonMats) m.gradientMap = ramp(S.bands);
     }
     const hullOn = () => S.method === 'hull' || S.method === 'hull-world' || S.method === 'both';
