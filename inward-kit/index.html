@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2f3a86">
+<title>Inward art kit</title>
+<style>
+/* VOICE: a toy-box of space hardware, cheerful but inked.
+   IDEA: a model-maker's showcase table under a lamp, the orrery as the centrepiece.
+   PICTURE: the live three.js scene fills the window; the UI floats on it as inked cards.
+   COLOUR and TYPE: mid indigo space (light enough for black ink to read), faction colours, brass, black ink; heavy rounded system type.
+   LAYOUT: tabs top-left, settings card right (bottom sheet on phones), stats bottom-left. */
+:root { --ink: #0e0a16; --paper: #fff8ec; --muted: #6b6378; --accent: #ffd23e; --line: #e6dccb; }
+* { box-sizing: border-box; min-width: 0; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #2f3a86; color: var(--ink); font: 15px/1.4 ui-rounded, "SF Pro Rounded", "Nunito", system-ui, -apple-system, "Segoe UI", sans-serif; }
+#stage { position: fixed; inset: 0; }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.card { background: var(--paper); border: 3px solid var(--ink); border-radius: 16px; box-shadow: 0 4px 0 var(--ink); }
+header { position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); padding: 8px 10px 10px; z-index: 2; max-width: calc(100vw - 20px); }
+header h1 { margin: 0 2px 6px; font-size: 20px; font-weight: 900; letter-spacing: -.2px; }
+header h1 small { font-size: 13px; color: var(--muted); font-weight: 800; margin-left: 6px; }
+.tabs { display: flex; gap: 4px; flex-wrap: wrap; }
+button { font: inherit; cursor: pointer; }
+.tabs button, .seg button { border: 2.5px solid var(--ink); background: #fff; border-radius: 10px; padding: 5px 10px; font-weight: 800; color: var(--ink); min-height: 34px; }
+.tabs button.on, .seg button.on { background: var(--ink); color: #fff; }
+.tabs button:focus-visible, .seg button:focus-visible, .sw:focus-visible, input:focus-visible, .fold:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#panel { position: fixed; right: max(10px, env(safe-area-inset-right)); top: max(10px, env(safe-area-inset-top)); width: 300px; padding: 10px 4px 12px 12px; z-index: 2; }
+/* the scroller sits inside the card: a scrolling card over the WebGL canvas left a hole in the canvas in headless Chromium */
+#sheet { max-height: calc(100vh - 44px); overflow-y: auto; padding-right: 8px; }
+#panel h2 { font-size: 14px; margin: 10px 0 4px; font-weight: 900; }
+#panel h2:first-child { margin-top: 0; }
+#panel p { margin: 4px 0 8px; color: var(--muted); font-size: 13px; }
+.seg { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg button { padding: 4px 8px; font-size: 13px; min-height: 32px; }
+.row { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 13px; font-weight: 700; }
+.row input[type=range] { flex: 1; accent-color: var(--ink); height: 28px; }
+.row output { width: 42px; text-align: right; font-variant-numeric: tabular-nums; }
+.sws { display: flex; gap: 6px; }
+.sw { width: 36px; height: 36px; border-radius: 10px; border: 3px solid var(--ink); }
+.sw.on { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+.fold { display: none; }
+#stats { position: fixed; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); padding: 4px 10px; font-size: 12px; font-weight: 800; z-index: 2; font-variant-numeric: tabular-nums; }
+#labels { position: fixed; inset: 0; pointer-events: none; z-index: 1; }
+.lbl { position: absolute; transform: translate(-50%, 0); background: #fff; border: 2.5px solid var(--ink); border-radius: 9px; padding: 1px 8px 2px; font-size: 12.5px; font-weight: 900; white-space: nowrap; box-shadow: 0 2px 0 var(--ink); text-align: center; }
+.lbl small { display: block; font-size: 11px; font-weight: 700; color: var(--muted); }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 18px; z-index: 5; }
+@media (max-width: 700px) {
+  header h1 { font-size: 17px; }
+  header h1 small { display: none; }
+  .tabs button { padding: 4px 8px; font-size: 13px; }
+  #panel { top: auto; left: 8px; right: 8px; width: auto; bottom: max(8px, env(safe-area-inset-bottom)); }
+  #sheet { max-height: 40vh; }
+  #panel.folded #sheet { display: none; }
+  .fold { display: block; width: 100%; border: 2.5px solid var(--ink); background: #fff; border-radius: 10px; font-weight: 900; padding: 4px; margin-bottom: 6px; min-height: 34px; }
+  #stats { display: none; }
+  .lbl { font-size: 11px; padding: 0 6px 1px; }
+  .lbl small { display: none; }
+}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"></div>
+<div id="labels"></div>
+<header class="card">
+  <h1>Inward <small>art kit: ships, worlds, the Scourge, ink</small></h1>
+  <nav class="tabs" id="tabs">
+    <button data-tab="orrery" class="on">Orrery</button>
+    <button data-tab="shipyard">Shipyard</button>
+    <button data-tab="worlds">Worlds</button>
+    <button data-tab="scourge">Scourge</button>
+  </nav>
+</header>
+<aside id="panel" class="card">
+  <button class="fold" id="fold" aria-expanded="true" aria-controls="sheet">Settings ▾</button>
+  <div id="sheet">
+  <div id="tabCtl"></div>
+  <h2>Ink</h2>
+  <div class="seg" id="method" role="group" aria-label="Outline method">
+    <button data-v="hull" class="on">Hull, pixels</button>
+    <button data-v="hull-world">Hull, world</button>
+    <button data-v="edges">Screen edges</button>
+    <button data-v="both">Both</button>
+    <button data-v="none">None</button>
+  </div>
+  <p id="methodNote"></p>
+  <div class="row"><label for="px">Thickness</label><input id="px" type="range" min="0.5" max="6" step="0.1" value="2.6"><output id="pxOut">2.6</output></div>
+  <h2>Toon bands</h2>
+  <div class="seg" id="bands" role="group" aria-label="Toon bands"><button data-v="2">2</button><button data-v="3" class="on">3</button><button data-v="4">4</button><button data-v="0">Soft</button></div>
+  <h2>Backdrop</h2>
+  <div class="seg" id="backdrop" role="group" aria-label="Backdrop"><button data-v="space" class="on">Space</button><button data-v="table">Tabletop</button></div>
+  </div>
+</aside>
+<div id="stats" class="card"></div>
+<div id="loading">Building the fleet…</div>
+
+<script src="js/ink.js"></script>
+<script src="js/ships.js"></script>
+<script src="js/space.js"></script>
+<script src="js/showcase.js"></script>
+<script type="module">
+  import * as THREE from 'three';
+  import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+  try { INWARD.showcase(THREE, { mergeGeometries, OrbitControls }); }
+  catch (e) { console.error(e); document.getElementById('loading').textContent = 'Could not start: ' + e.message; }
+</script>
+</body>
+</html>
