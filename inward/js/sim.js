@@ -1,9 +1,11 @@
 /* Inward: the rules engine.
-   One simulation, stepped forward in months (fractions allowed). It is pure JavaScript, seeded and DOM-free,
-   so the same file runs the browser game (window.INWARD_SIM) and the Node bot playtests (module.exports).
-   Mode: "Hold the line". Four factions compete for claims, but the Scourge is shared: if it wins, everyone loses.
-   Ships have no fixed roles: every Ship can mine, guard, fight, burn Blight or carry a Ring segment, and the Settler
-   is the one special hull, used up when it claims a world. Every 3 months the factions draft action cards. */
+   Turn-based and concurrent: every turn all four factions plan at once (moves between planets and cards), then
+   End turn resolves everything together. Pure JavaScript, seeded and DOM-free, so the same file runs the browser game
+   (window.INWARD_SIM) and the Node bot playtests (module.exports).
+   Mode: "Hold the line". Factions compete for claims, but the Scourge is shared: if it wins, everyone loses.
+   Ships live on planets. Every Ship can do anything; where you put it is what it does: at home or on a world you hold
+   it defends against raids, on a blighted world it fights and then burns the Blight off, at the Horizon it builds
+   the Ring. The Settler is the one special hull: it claims a clean world. Everything else is a card. */
 (function (root) {
   'use strict';
   const TAU = Math.PI * 2;
@@ -13,43 +15,27 @@
   }
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-  /* ---------- tunables (the balance section of the design doc refers to these) ----------
-     Tuned with inward/tools/playtest.mjs: four CPUs, hundreds of games per change. */
+  /* ---------- tunables (tuned with inward/tools/playtest.mjs: four CPUs, hundreds of games per change) ---------- */
   const C = {
-    months: 36,
-    // orbits: every home sinks a little each month, faster as the Hunger grows; a boost lifts it back
-    a0: 24, ecc: 0.08, decayBase: 0.13, decayHunger: 0.0022, horizonLoss: 6.5, boostIce: 20, boostGrowth: 1.3,
-    // the shared clock: each Nest adds Hunger each month; beating a Nest or lighting a segment takes some away
-    hungerMax: 150, hungerPerNest: 0.84, hungerClear: 10, hungerSegment: 6,
-    segments: 8, ringR: 4.2, segmentPoints: 3, ringCrew: 2, ambushFrac: 0.15, // live Furnace Nests ambush every Ring run with this share of their strength
-    segCurve: 1, // Ring points fall off: 3, 3, 2, 2, then 1 per further segment one player lights (0 = a flat 3 each)
-    // advancement: each tech you own makes the next one 20% dearer; each rival who owns one makes it 20% cheaper for you
-    techGrowth: 1.2, techDiffusion: 0.2, techDiffusionMax: 0.6,
-    shipGrowth: 1, // scales the per-ship price growth; 0 = flat prices
-    settlerGrow: 1.25, // each Settler costs this much more for every world you hold and every Settler you have
-    startShips: 2, homeGuns: 4,
-    // Nests are set against the average fleet, so they stay a job for more than one player all game
-    nestAvgMult: 1.0, nestDepthK: [0, 0.55, 0.65, 0.75, 0.85, 1.0], nestFloor: 8, nestHunger: 500,
-    musterMin: 0.85, // a joint strike stands down at the muster if it has less than this share of the Nest's strength
-    raidFrac: 0.28, raidRange0: 5, raidRangeDepth: 1.2, raidCooldown: 4, raidSpeed: 7, minerLoss: 0.2,
-    speed: 8, range0: 20, fuelK: 0.07,
-    // trade: the Exchange takes a 25% cut; a CPU wants a 6% margin on a deal, plus 15% from the leader
-    spread: 0.25, dealMargin: 0.06, leaderPremium: 0.15,
-    scarcity: 0, // 0 = fixed reference prices
-    depthMult: (d) => 1 + 0.3 * (d - 1),
+    turns: 30, lap: 30, // a match is 30 turns; the Edge (and every home) goes round once in 30
+    startShips: 2, startLight: 10,
+    homeIncome: 5, worldIncome: [0, 2, 3, 3, 4, 5], // light a turn: your home, and a held world by depth
+    shipCost: 5, shipGrow: 1.03, settlerCost: 9, settlerGrow: 1.3, // each Ship costs 3% more than the last; each Settler 30% more per world held
+    atk: 2, def: 2, homeGuns: 4, worldGuns: 1,
+    reach: 10, ringR: 4.2, // how far a fleet can go in one turn, from any planet; the Horizon is the Ring's edge
+    // the Scourge: Nests feed the Hunger every turn; beating one, or lighting a segment, takes some away
+    hungerMax: 150, hungerPerNest: 1.2, hungerClear: 10, hungerSegment: 6,
+    blightGrow: 0.02, spore: 0.05, sporeRange: 7, beatenBlight: 0.6, burnShip: 0.11,
+    nestBase: 8, nestDepth: 3, nestGrow: 0.04, nestHunger: 200,
+    raidFrac: 0.3, raidRange: 9, raidCd: [3, 5], raidStart: 3, raidDamage: 25, raidLightLoss: 0.2,
+    // the Lantern Ring: each segment needs this many Ships of work at the Horizon; live Furnace Nests ambush every crew
+    segments: 8, segBase: 6, segStep: 1.5, ambushFrac: 0.3,
+    // cards: a draft every 2 turns from turn 2; the lowest score picks first; a hand holds 5
+    draftEvery: 2, draftRow: 5, handMax: 5, fxTurns: 3, rallyIn: 2, musterMin: 0.8,
     favourShare: 1 / 3, doctrinePoints: 4,
-    // a home's rich resource, per month and per mining Ship: equal in worth, not in units (ice and ore are cheap, relics dear)
-    homeRich: { ice: 9.5, ore: 8.5, light: 10, shards: 3.3 }, mineRich: { ice: 1.9, ore: 1.9, light: 1.8, shards: 0.5 },
-    homeMinor: 2.5, minorShards: 0.45, mineMinor: 0.5,
-    burnShip: 0.07, beatenBlight: 0.6, blightGrow: 0.016, spore: 0.03, sporeRange: 5, claimLoss: 0.6, raidDamage: 30,
-    // cards: a draft every 3 months from month 2; the lowest score picks first; a hand holds 4
-    draftEvery: 3, draftRow: 5, handMax: 4, fxMonths: 3,
-    // test switches for the playtests only: a player nobody will deal with, a player with 40% more income, no cards
-    embargo: -1, headStart: -1, noCards: 0,
+    noCards: 0, // test switch for the playtests: no drafts
   };
 
-  const RES = ['ice', 'ore', 'light', 'shards'];
-  const VALUE = { ice: 1, ore: 1, light: 1, shards: 3.5 }; // reference worth before scarcity
   const RINGS = [
     { key: 'furnace', name: 'the Furnace', r: 7, depth: 5 },
     { key: 'inner', name: 'the Inner Worlds', r: 10.5, depth: 4 },
@@ -57,233 +43,174 @@
     { key: 'giants', name: 'the Giants', r: 18, depth: 2 },
     { key: 'edge', name: 'the Edge', r: 22, depth: 1 },
   ];
-  const period = (r) => 12 * Math.pow(r / 22, 1.5); // months per lap; the Edge takes a year
-  const YIELD = { ice: { ice: 3 }, gas: { ice: 2, light: 1 }, moon: { ore: 3 }, garden: { ice: 1, ore: 1, light: 1 }, ruins: { shards: 1, ore: 1 }, lava: { light: 3, ore: 1 } };
+  const period = (r) => C.lap * Math.pow(r / 22, 1.5); // turns per lap
   // per ring: world types, names and starting Blight (1 = a Nest)
   const LAYOUT = {
-    edge: { types: ['ice', 'ice', 'ice', 'ice'], names: ['Hoar', 'Sleet', 'Glim', 'Tallow'], blight: [0, 0, 0.15, 0.25] },
+    edge: { types: ['ice', 'ice', 'ice', 'ice'], names: ['Hoar', 'Sleet', 'Glim', 'Tallow'], blight: [0, 0.1, 0.15, 0.25] },
     giants: { types: ['gas', 'gas', 'moon', 'moon'], names: ['Bellows', 'Halo', 'Murk', 'Vane'], blight: [1, 0.25, 0.1, 0] },
-    belt: { types: ['moon', 'moon', 'moon', 'moon'], names: ['Shale', 'Vesk', 'Cinder', 'Gravel'], blight: [1, 1, 0.3, 0.15] },
-    inner: { types: ['garden', 'ruins', 'garden', 'ruins'], names: ['Old Mere', 'Tessel', 'Ashgarden', 'Lumen'], blight: [1, 1, 0.4, 0.2] },
-    furnace: { types: ['lava', 'lava', 'lava'], names: ['Scorch', 'Ember', 'Crucible'], blight: [1, 1, 1] },
+    belt: { types: ['moon', 'moon', 'moon', 'moon'], names: ['Shale', 'Vesk', 'Cinder', 'Gravel'], blight: [1, 0.2, 0.3, 0.15] },
+    inner: { types: ['garden', 'ruins', 'garden', 'ruins'], names: ['Old Mere', 'Tessel', 'Ashgarden', 'Lumen'], blight: [1, 0.5, 0.4, 0.2] },
+    furnace: { types: ['lava', 'lava', 'lava'], names: ['Scorch', 'Ember', 'Crucible'], blight: [1, 1, 0.6] },
   };
   const FACTIONS = [
-    { name: 'Rime', rich: 'ice', color: '#5ec8ff', world: 'ice', blurb: 'an ice world: rich in ice, the fuel for every launch' },
-    { name: 'Forge', rich: 'ore', color: '#ff8a3d', world: 'moon', blurb: 'a mining moon: rich in ore, for every hull' },
-    { name: 'Corona', rich: 'light', color: '#ffd23e', world: 'lava', blurb: 'a burning world: rich in light, for engines and weapons' },
-    { name: 'Archive', rich: 'shards', color: '#59d98e', world: 'ruins', blurb: 'a ruin world: rich in relics, the shards that buy technology' },
+    { name: 'Rime', color: '#5ec8ff', world: 'ice', perk: 'reach', blurb: 'an ice world', perkText: 'Your fleets reach 4 further.' },
+    { name: 'Forge', color: '#ff8a3d', world: 'moon', perk: 'cheap', blurb: 'a mining moon', perkText: 'Your Ships cost 20% less.' },
+    { name: 'Corona', color: '#ffd23e', world: 'lava', perk: 'bright', blurb: 'a burning world', perkText: 'Your home makes 2 more light a turn.' },
+    { name: 'Archive', color: '#59d98e', world: 'ruins', perk: 'lore', blurb: 'a ruin world', perkText: 'You start with a card, can hold 6, and draw an extra card every 6 turns.' },
   ];
-  // two hulls: the Ship does every job; the Settler only claims worlds, and is used up doing it
-  const SHIPS = {
-    ship: { name: 'Ship', cost: { ore: 2, light: 2, ice: 2 }, atk: 2, def: 2, grow: 1.035, mass: 1, role: 'Does any job: mines or guards at home, fights on strikes, burns Blight, carries Ring segments' },
-    settler: { name: 'Settler', cost: { ice: 8, ore: 6, light: 4 }, atk: 0, def: 0, grow: 1, mass: 2, role: 'Claims a clean world for you, and is used up doing it' },
-  };
-  const KINDS = Object.keys(SHIPS);
-  const SEGMENT = { ore: 14, light: 12, ice: 14, shards: 5 }, segGrow = 1.08;
-  const TECH = {
-    engines: { name: 'Ion engines', cost: { shards: 4, ice: 12 }, desc: 'Reach +6 and fuel −15%' },
-    mining: { name: 'Deep drills', cost: { shards: 4, ore: 12 }, desc: 'Mining Ships mine 50% more' },
-    lenses: { name: 'Lens arrays', cost: { shards: 5, light: 20 }, desc: 'Ships burn Blight 50% faster' },
-    plating: { name: 'Hull plating', cost: { shards: 5, ore: 20 }, desc: 'Ships to tier 2: attack and defence ×1.5' },
-    wings: { name: 'Solar wings', cost: { shards: 5, light: 15 }, desc: 'Light +40%' },
-    yard: { name: 'Drydock', cost: { shards: 8, ore: 30 }, desc: 'Ships and Settlers cost 20% less' },
-    ring: { name: 'Ring geometry', cost: { shards: 8, light: 30 }, flat: true, desc: 'Lets you build segments of the Lantern Ring. Its price does not climb with your other techs' },
-    engines2: { name: 'Fusion torches', cost: { shards: 7, ice: 25 }, req: 'engines', desc: 'Reach +6 and fuel −15% more' },
-    thrusters: { name: 'Orbit thrusters', cost: { shards: 6, ice: 30 }, desc: 'Your orbit sinks 30% slower' },
-    forge3: { name: 'Star-forged hulls', cost: { shards: 9, ore: 40 }, req: 'plating', desc: 'Ships to tier 3: attack and defence ×2.2' },
-    autoMine: { name: 'Standing order: build', cost: { shards: 4, ore: 10 }, desc: 'Builds a Ship and sets it mining whenever you have 25 of everything to spare', auto: true },
-    autoGuard: { name: 'Standing order: guard', cost: { shards: 4, light: 10 }, desc: 'When raiders are coming that your guards can’t hold, mining Ships switch to guard until it passes', auto: true },
-  };
-  const TIER = [1, 1, 1.5, 2.2];
   const DOCTRINES = {
     deep: { name: 'Deep reach', text: 'Hold a world in the Inner Worlds or the Furnace at the end' },
-    lamp: { name: 'Lamplighter', text: 'Light 3 segments of the Lantern Ring' },
-    neighbour: { name: 'Good neighbour', text: 'Help win 3 joint strikes that someone else claims' },
-    merchant: { name: 'Merchant', text: 'Complete 8 deals with rivals' },
+    lamp: { name: 'Lamplighter', text: 'Light 2 segments of the Lantern Ring' },
+    neighbour: { name: 'Good neighbour', text: 'Help beat 2 Nests that someone else claims' },
+    path: { name: 'Pathfinder', text: 'Hold worlds in 3 different rings at the end' },
     iron: { name: 'Iron home', text: 'Never let your home fall below half integrity' },
-    wide: { name: 'Wide', text: 'Hold 5 worlds at the end' },
+    wide: { name: 'Wide', text: 'Hold 4 worlds at the end' },
   };
-  // the deck: 40 cards of 17 kinds. Each says exactly what it does; `need` names the target it asks for
+  // the deck: 40 cards of 17 kinds. Each says exactly what it does. `need` is what you drag it onto:
+  // mine = one of your planets, world = a blighted world in reach, nest = a Nest in reach; none = anywhere on the board
   const CARDS = {
-    shipwrights: { name: 'Shipwrights', n: 3, kind: 'fleet', text: 'Gain 2 Ships at home. They start on guard.' },
-    charter: { name: 'Settler Charter', n: 3, kind: 'fleet', text: 'Gain 1 Settler at home.' },
-    hymn: { name: 'Battle Hymn', n: 3, kind: 'fleet', text: 'Your Ships fight at +50% in your next battle: a strike, a joint strike or a Ring run.' },
-    tailwind: { name: 'Tailwind', n: 2, kind: 'fleet', text: 'For the next 3 months, your fleets fly twice as fast and burn no fuel.' },
-    seam: { name: 'Rich Seam', n: 3, kind: 'economy', text: 'For the next 3 months, your mining Ships mine twice as much.' },
-    windfall: { name: 'Windfall', n: 3, kind: 'economy', text: 'Gain 12 ice, 12 ore and 12 light.' },
-    relics: { name: 'Relic Find', n: 2, kind: 'economy', text: 'Gain 6 relic shards.' },
-    market: { name: 'Free Market', n: 2, kind: 'economy', text: 'For the next 3 months, the Exchange takes no cut from you.' },
-    tribute: { name: 'Tribute', n: 2, kind: 'economy', text: 'Each rival gives you 4 of the resource its home is rich in (1 if that is relic shards).' },
-    shield: { name: 'Shield Wall', n: 3, kind: 'defence', text: 'For the next 3 months, your guarding Ships count double against raids.' },
-    beacon: { name: 'False Beacon', n: 2, kind: 'defence', text: 'Every raid now on its way to your home turns back.', need: 'raid' },
-    slingshot: { name: 'Slingshot', n: 2, kind: 'defence', text: 'Your home climbs 2 away from the black hole.' },
-    flare: { name: 'Flare', n: 2, kind: 'scourge', text: 'Burn all Blight off one world in your reach that is not a Nest and not held. You get the right to claim it for 6 months.', need: 'world' },
-    sappers: { name: 'Sappers', n: 2, kind: 'scourge', text: 'One Nest in your reach loses half its strength. It heals 10% a month.', need: 'nest' },
+    shipwrights: { name: 'Shipwrights', n: 3, kind: 'fleet', need: 'mine', text: 'Gain 3 Ships on one of your planets.' },
+    charter: { name: 'Settler Charter', n: 3, kind: 'fleet', need: 'mine', text: 'Gain 1 Settler on one of your planets.' },
+    hymn: { name: 'Battle Hymn', n: 3, kind: 'fleet', text: 'This turn, your Ships fight at +50%: in battles, against raids and at the Horizon.' },
+    tailwind: { name: 'Tailwind', n: 2, kind: 'fleet', text: 'This turn, your fleets reach 6 further.' },
+    windfall: { name: 'Windfall', n: 3, kind: 'economy', text: 'Gain 15 light.' },
+    tribute: { name: 'Tribute', n: 2, kind: 'economy', text: 'Each rival gives you 4 light.' },
+    seam: { name: 'Rich Seam', n: 3, kind: 'economy', text: 'For 3 turns, your planets make 50% more light.' },
+    shield: { name: 'Shield Wall', n: 3, kind: 'defence', text: 'For 3 turns, your Ships count double when they defend against raids.' },
+    beacon: { name: 'False Beacon', n: 2, kind: 'defence', text: 'Every raid aimed at you this turn turns back.' },
+    flare: { name: 'Flare', n: 2, kind: 'scourge', need: 'world', text: 'Burn all Blight off a world in your reach (not a Nest, not held). Only you may claim it for 3 turns.' },
+    sappers: { name: 'Sappers', n: 2, kind: 'scourge', need: 'nest', text: 'A Nest in your reach loses half its strength. It heals 10% a turn.' },
     eclipse: { name: 'Eclipse', n: 2, kind: 'scourge', text: 'The Hunger falls by 12.' },
-    blueprints: { name: 'Old Blueprints', n: 2, kind: 'tech', text: 'Learn the cheapest technology you can learn now, for free.' },
-    ringplans: { name: 'Ring Plans', n: 2, kind: 'tech', text: 'Your next Ring segment costs half.' },
+    ringplans: { name: 'Ring Plans', n: 2, kind: 'scourge', text: 'This turn, each of your Ships that reaches the Horizon does the work of 2.' },
+    plating: { name: 'Hull Plating', n: 2, kind: 'tech', up: true, text: 'Upgrade: your Ships attack and defend at +50% for the rest of the match.' },
+    engines: { name: 'Ion Engines', n: 2, kind: 'tech', up: true, text: 'Upgrade: your fleets reach 4 further for the rest of the match.' },
+    lens: { name: 'Lens Arrays', n: 2, kind: 'tech', up: true, text: 'Upgrade: your Ships burn Blight twice as fast for the rest of the match.' },
+    drydock: { name: 'Drydock', n: 2, kind: 'tech', up: true, text: 'Upgrade: Ships and Settlers cost you 25% less for the rest of the match.' },
   };
-  const TUTORIAL_ROW = ['shipwrights', 'windfall', 'charter', 'seam', 'relics'];
+  // the three basic cards every player always holds; they are never used up
+  const BASICS = {
+    build: { name: 'Build a Ship', kind: 'basic', need: 'mine', text: 'A new Ship on one of your planets. It can move this turn.' },
+    settle: { name: 'Build a Settler', kind: 'basic', need: 'mine', text: 'A new Settler on one of your planets. It claims a clean world it reaches.' },
+    rally: { name: 'Rally', kind: 'basic', need: 'nest', text: 'Call a joint strike on a Nest in your reach. Ships that reach it in the next 2 turns fight it together.' },
+  };
+  const TUTORIAL_ROW = ['shipwrights', 'windfall', 'charter', 'hymn', 'seam'];
 
   /* ---------- setup ---------- */
   function create(o = {}) {
     const seed = o.seed == null ? 1 : o.seed, R = rng(seed * 7919 + 13);
-    const s = { seed, R, C, t: 0, month: 0, over: null, worlds: [], players: [], missions: [], calls: [], offers: [], convoys: [], log: [], hunger: 0, segments: 0, segOwner: [], nextId: 1,
-      tutorial: !!o.tutorial, deck: [], discard: [], draft: null, lastPlays: [],
-      stats: { trades: 0, tradeValue: 0, exchange: 0, joint: 0, jointWon: 0, solo: 0, raids: 0, raidsWon: 0, nestsBeaten: 0, leaderAt24: -1, cards: 0, drafts: 0, spent: { ice: 0, ore: 0, light: 0, shards: 0 }, spentOn: {} } };
-    const rot = R() * TAU, peri = R() * TAU;
+    const s = { seed, R, C, t: 0, over: null, worlds: [], players: [], raids: [], rallies: [], log: [], hunger: 0, segments: 0, ring: { prog: 0, by: {} }, segOwner: [], nextId: 1,
+      tutorial: !!o.tutorial, deck: [], discard: [], draft: null, report: null,
+      stats: { battles: 0, battlesWon: 0, joint: 0, jointWon: 0, raids: 0, raidsHeld: 0, nestsBeaten: 0, nestsBorn: 0, claims: 0, cards: 0, drafts: 0, rallies: 0, leaderAt20: -1, shipsBuilt: 0, ringShips: 0 } };
+    const rot = R() * TAU;
     const humans = new Set(o.humans || []);
-    const docs = Object.keys(DOCTRINES).sort(() => R() - 0.5);
-    const moods = [0.45, 0.6, 0.7, 0.85].sort(() => R() - 0.5);
+    const docs = shuffle(s, Object.keys(DOCTRINES)); // Fisher-Yates: a random sort comparator differs between browsers
     FACTIONS.forEach((f, i) => {
-      const coop = o.coop && o.coop[i] != null ? o.coop[i] : moods[i] + (R() - 0.5) * 0.1;
       const p = {
-        id: i, name: f.name, rich: f.rich, color: f.color, world: f.world, human: humans.has(i), coop,
-        a: C.a0, th: rot + (i * TAU) / 4, peri, integrity: 100, fallen: false, boosts: 0,
-        res: { ice: 20, ore: 20, light: 20, shards: 4 }, ships: { ship: C.startShips, settler: 0 }, mine: Math.floor(C.startShips / 2), autoMoved: 0,
-        tech: {}, favour: 0, segments: 0, doctrine: docs[i], st: { trades: 0, exchanges: 0, helps: 0, minIntegrity: 100, claimsEver: 0, cardsPlayed: 0 }, perks: {}, hand: [], fx: {},
+        id: i, key: 'h' + i, name: f.name, color: f.color, world: f.world, perk: f.perk, human: humans.has(i),
+        th0: rot + (i * TAU) / 4, a: 24, integrity: 100, fallen: false,
+        light: C.startLight, at: { ['h' + i]: { ship: C.startShips, settler: 0 } }, orders: [],
+        up: {}, fx: {}, hand: [], favour: 0, segments: 0, doctrine: docs[i], built: 0,
+        st: { helps: 0, minIntegrity: 100, claimsEver: 0, cardsPlayed: 0, battlesWon: 0, ringShips: 0 }, perks: {},
       };
-      p.res[f.rich] += f.rich === 'shards' ? 10 : 30;
       s.players.push(p);
     });
     for (const ring of RINGS) {
-      const L = LAYOUT[ring.key], n = L.types.length, off = ring.key === 'edge' ? rot + 0.7 : R() * TAU;
-      const order = L.blight.map((b) => b).sort(() => R() - 0.5);
+      const L = LAYOUT[ring.key], n = L.types.length, off = ring.key === 'edge' ? rot + 0.36 : R() * TAU;
+      const order = shuffle(s, L.blight.slice());
       for (let k = 0; k < n; k++) {
         const b = order[k];
-        s.worlds.push({ id: s.worlds.length, name: L.names[k], type: L.types[k], ring: ring.key, depth: ring.depth, r: ring.r, T: period(ring.r), th0: off + (k * TAU) / n + (R() - 0.5) * 0.3,
-          blight: b, nest: b >= 1, beaten: false, stun: 0, wound: 0, owner: -1, rights: null, raidCd: 1 + Math.floor(R() * 3), burning: null });
+        s.worlds.push({ id: s.worlds.length, key: 'w' + s.worlds.length, name: L.names[k], type: L.types[k], ring: ring.key, depth: ring.depth, r: ring.r, T: period(ring.r),
+          th0: off + (k * TAU) / n + (ring.key === 'edge' ? 0 : (R() - 0.5) * 0.3), blight: b, nest: b >= 1, beaten: false, wound: 0, owner: -1, rights: null,
+          raidCd: C.raidStart + Math.floor(R() * 3) });
       }
     }
-    if (s.tutorial) for (const w of s.worlds) w.raidCd = Math.max(w.raidCd, 7); // a quiet first half-year to learn in
+    if (s.tutorial) for (const w of s.worlds) w.raidCd = Math.max(w.raidCd, 6); // a quiet start to learn in
     for (const id in CARDS) for (let k = 0; k < CARDS[id].n; k++) s.deck.push(id);
     shuffle(s, s.deck);
-    for (const p of s.players) if (p.human && o.perks) applyPerks(s, p, o.perks);
-    log(s, 'story', 'The four homes wake at the Edge. Something in the dark is feeding, and every orbit is sinking toward it.');
+    for (const p of s.players) {
+      if (p.perk === 'lore') { const c = drawCard(s); if (c) p.hand.push(c); }
+      if (p.human && o.perks) applyPerks(s, p, o.perks);
+    }
+    log(s, 'story', 'The four homes wake at the Edge. Something in the dark at the centre is feeding.');
     return s;
   }
   function shuffle(s, a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(s.R() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
   function applyPerks(s, p, k) {
     p.perks = Object.assign({}, k);
-    if (k.ship) p.ships.ship += 1;
-    if (k.settler) p.ships.settler += 1;
+    if (k.ship) add(p, p.key, 'ship', 1);
+    if (k.settler) add(p, p.key, 'settler', 1);
     if (k.card) { const c = drawCard(s); if (c) p.hand.push(c); }
+    if (k.light) p.light += 6;
   }
-  const log = (s, kind, text, extra) => { s.log.push(Object.assign({ t: s.t, kind, text }, extra || {})); if (s.log.length > 400) s.log.shift(); };
+  const log = (s, kind, text, extra) => { const e = Object.assign({ t: s.t, kind, text }, extra || {}); s.log.push(e); if (s.log.length > 500) s.log.shift(); if (s.report) s.report.events.push(e); return e; };
 
-  /* ---------- geometry ---------- */
-  function worldPos(w, t) { const th = w.th0 + (TAU * t) / w.T; return [Math.cos(th) * w.r, Math.sin(th) * w.r]; }
-  const homeR = (p, th = p.th) => p.a * (1 - C.ecc * Math.cos(th - p.peri));
-  function homePos(p, t, s) {
-    let th = p.th;
-    if (s && t !== s.t) th += (TAU * (t - s.t)) / period(p.a);
-    const r = homeR(p, th); return [Math.cos(th) * r, Math.sin(th) * r];
+  /* ---------- places: worlds ('w3'), homes ('h1') and the Horizon ('hz') ---------- */
+  function place(s, key) {
+    if (key === 'hz') return { key, kind: 'horizon', name: 'the Horizon' };
+    const n = +key.slice(1);
+    return key[0] === 'h' ? s.players[n] : s.worlds[n];
   }
-  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
-  function targetPos(s, target, t) { if (target === 'horizon') return [0, 0]; if (typeof target === 'object' && target.home != null) return homePos(s.players[target.home], t, s); return worldPos(s.worlds[target], t); }
-  function distTo(s, p, target, t = s.t) { const d = dist(homePos(p, t, s), targetPos(s, target, t)); return target === 'horizon' ? Math.max(0, d - C.ringR) : d; }
-  const range = (p) => C.range0 + (p.tech.engines != null ? 6 : 0) + (p.tech.engines2 != null ? 6 : 0);
-  const fxOn = (s, p, k) => (p.fx[k] || 0) > s.t;
-  const speed = (p, s) => (C.speed + (p.tech.engines != null ? 2 : 0) + (p.tech.engines2 != null ? 2 : 0)) * (s && fxOn(s, p, 'tailwind') ? 2 : 1);
-  const fuelMult = (p) => (p.tech.engines != null ? 0.85 : 1) * (p.tech.engines2 != null ? 0.85 : 1);
-  function mass(ships) { let m = 0; for (const k in ships) m += (ships[k] || 0) * SHIPS[k].mass; return m; }
-  function fuelFor(s, p, ships, target, t = s.t) { return fxOn(s, p, 'tailwind') ? 0 : Math.ceil(C.fuelK * mass(ships) * distTo(s, p, target, t) * fuelMult(p)); }
-  // the next time in the coming year that a target is in reach and cheapest
-  function window(s, p, target) {
-    let best = null;
-    for (let dt = 0; dt <= 12; dt += 0.25) {
-      const d = distTo(s, p, target, s.t + dt);
-      if (!best || d < best.d - 0.01) best = { dt, d };
-    }
-    const now = distTo(s, p, target);
-    let open = null; for (let dt = 0; dt <= 12; dt += 0.25) if (distTo(s, p, target, s.t + dt) <= range(p)) { open = dt; break; }
-    return { now, inReach: now <= range(p), nextOpen: open, best };
+  const isHome = (key) => key[0] === 'h' && key !== 'hz';
+  function posOf(s, key, t = s.t) {
+    if (key === 'hz') return [0, 0];
+    const x = place(s, key);
+    if (isHome(key)) { const th = x.th0 + (TAU * t) / C.lap; return [Math.cos(th) * x.a, Math.sin(th) * x.a]; }
+    const th = x.th0 + (TAU * t) / x.T; return [Math.cos(th) * x.r, Math.sin(th) * x.r];
   }
-
-  /* ---------- ships and jobs ---------- */
-  // ships at home either mine or guard; the rest are away on missions or committed to a joint strike
-  const guards = (p) => Math.max(0, p.ships.ship - p.mine);
-  function setJobs(s, pid, mine) { const p = s.players[pid]; p.mine = clamp(Math.round(mine), 0, p.ships.ship); p.autoMoved = 0; return { ok: true }; }
-  // take ships from home: miners go first, so the guard stays put; returns how many came off mining (-1 if there aren't enough)
-  function takeShips(p, ships) {
-    if ((ships.ship || 0) > p.ships.ship || (ships.settler || 0) > p.ships.settler) return -1;
-    const n = ships.ship || 0, fromMine = Math.min(n, p.mine);
-    p.ships.ship -= n; p.ships.settler -= ships.settler || 0; p.mine -= fromMine;
-    return fromMine;
+  function distBetween(s, a, b, t = s.t) {
+    if (a === 'hz' || b === 'hz') { const o = a === 'hz' ? b : a, q = posOf(s, o, t); return Math.max(0, Math.hypot(q[0], q[1]) - C.ringR); }
+    const p = posOf(s, a, t), q = posOf(s, b, t); return Math.hypot(p[0] - q[0], p[1] - q[1]);
   }
-  // ships coming home go back to the jobs they left: miners first
-  function returnShips(p, ships, mined) { const n = ships.ship || 0; p.ships.ship += n; p.ships.settler += ships.settler || 0; p.mine += Math.min(mined || 0, n); }
-  const clean = (ships) => { const o = {}; for (const k of KINDS) if (ships[k] > 0) o[k] = Math.floor(ships[k]); return o; };
-  const count = (ships) => Object.values(ships).reduce((a, b) => a + (b || 0), 0);
-  function describe(ships) { return KINDS.filter((k) => ships[k]).map((k) => `${ships[k]} ${SHIPS[k].name}${ships[k] > 1 ? 's' : ''}`).join(', ') || 'nothing'; }
-
-  /* ---------- economy ---------- */
-  const tierOf = (p, k) => (k === 'ship' ? (p.tech.forge3 != null ? 3 : p.tech.plating != null ? 2 : 1) : 1);
-  function owned(s, p, k) { let n = p.ships[k]; for (const m of s.missions) if (m.owner === p.id) n += m.ships[k] || 0; for (const c of s.calls) if (c.commits[p.id]) n += c.commits[p.id][k] || 0; return n; }
+  // the turn being planned or resolved: one-turn cards count while their turn resolves, and lasting ones run 3 resolutions
+  const nowT = (s) => (s.report ? s.report.t : s.t);
+  const fxOn = (s, p, k) => (p.fx[k] || 0) > nowT(s);
+  const reachOf = (s, p) => C.reach + (p.perk === 'reach' ? 4 : 0) + (p.up.engines ? 4 : 0) + (p.fx.tailwind === nowT(s) ? 6 : 0);
+  const placeName = (s, key) => place(s, key).name + (isHome(key) ? "'s home" : '');
+  // your planets: your home (unless it has fallen) and the worlds you hold
+  function planetsOf(s, p) { const out = []; if (!p.fallen) out.push(p.key); for (const w of s.worlds) if (w.owner === p.id) out.push(w.key); return out; }
   const held = (s, p) => s.worlds.filter((w) => w.owner === p.id).length;
-  function shipCost(s, p, k) {
-    const n = k === 'settler' ? owned(s, p, k) + held(s, p) : owned(s, p, k); // Settlers get dearer with every world you hold
-    const m = Math.pow(k === 'settler' ? C.settlerGrow : 1 + (SHIPS[k].grow - 1) * C.shipGrowth, n) * (p.tech.yard != null ? 0.8 : 1), out = {};
-    for (const r in SHIPS[k].cost) out[r] = Math.ceil(SHIPS[k].cost[r] * m);
-    return out;
+
+  /* ---------- ships on planets ---------- */
+  const KINDS = ['ship', 'settler'];
+  function add(p, key, k, n) { const a = (p.at[key] = p.at[key] || { ship: 0, settler: 0 }); a[k] += n; if (!a.ship && !a.settler) delete p.at[key]; }
+  const at = (p, key) => p.at[key] || { ship: 0, settler: 0 };
+  // what is still free to move from a place this turn, after the orders already given
+  function free(p, key) { const a = at(p, key), o = { ship: a.ship, settler: a.settler }; for (const x of p.orders) if (x.from === key) { o.ship -= x.ship; o.settler -= x.settler; } return o; }
+  function ownedShips(p) { let n = 0; for (const k in p.at) n += p.at[k].ship; return n; }
+  function ownedSettlers(p) { let n = 0; for (const k in p.at) n += p.at[k].settler; return n; }
+  const shipAtk = (p) => C.atk * (p.up.plating ? 1.5 : 1), shipDef = (p) => C.def * (p.up.plating ? 1.5 : 1);
+  const hymn = (s, p) => (p.fx.hymn === nowT(s) ? 1.5 : 1);
+  function shipCost(s, p) { return Math.ceil(C.shipCost * Math.pow(C.shipGrow, ownedShips(p)) * (p.perk === 'cheap' ? 0.8 : 1) * (p.up.drydock ? 0.75 : 1)); }
+  function settlerCost(s, p) { return Math.ceil(C.settlerCost * Math.pow(C.settlerGrow, held(s, p) + ownedSettlers(p)) * (p.up.drydock ? 0.75 : 1)); }
+  function income(s, p) {
+    const ps = planetsOf(s, p);
+    let x = 0; for (const k of ps) x += isHome(k) ? C.homeIncome : C.worldIncome[place(s, k).depth];
+    if (p.perk === 'bright' && !p.fallen) x += 2;
+    if (fxOn(s, p, 'seam')) x *= 1.5;
+    return Math.round(x);
   }
-  function techCost(s, p, id) {
-    const n = Object.keys(p.tech).length, rivals = s.players.filter((q) => q !== p && q.tech[id] != null).length;
-    const m = (TECH[id].flat ? 1 : Math.pow(C.techGrowth, n)) * (1 - Math.min(C.techDiffusionMax, rivals * C.techDiffusion)), out = {};
-    for (const r in TECH[id].cost) out[r] = Math.ceil(TECH[id].cost[r] * m);
-    return out;
+  // defence of one of your planets against a raid: its guns plus every Ship of yours on it
+  function defenceAt(s, p, key, extra = 0) {
+    const guns = isHome(key) ? C.homeGuns : C.worldGuns;
+    return guns + (at(p, key).ship + extra) * shipDef(p) * (fxOn(s, p, 'shield') ? 2 : 1) * hymn(s, p);
   }
-  function segmentCost(s, p) {
-    const n = p.segments + s.missions.filter((m) => m.owner === p.id && m.segment).length;
-    const m = Math.pow(segGrow, n) * (p.fx.ringHalf ? 0.5 : 1), out = {};
-    for (const r in SEGMENT) out[r] = Math.ceil(SEGMENT[r] * m);
-    return out;
-  }
-  const afford = (p, cost) => RES.every((r) => (p.res[r] || 0) >= (cost[r] || 0) - 1e-9);
-  const pay = (p, cost, s, what) => { for (const r in cost) { p.res[r] -= cost[r]; if (s) { s.stats.spent[r] += cost[r]; const o = (s.stats.spentOn[what] = s.stats.spentOn[what] || {}); o[r] = (o[r] || 0) + cost[r]; } } };
-  function deficit(p, cost) { const d = {}; let any = false; for (const r in cost) { const x = cost[r] - p.res[r]; if (x > 0) { d[r] = Math.ceil(x); any = true; } } return any ? d : null; }
-  const lightFactor = (p) => 1 + Math.max(0, C.a0 - homeR(p)) / 30;
-  // what one mining Ship adds a month, before light's sunlight bonus
-  const mineMult = (s, p) => (p.tech.mining != null ? 1.5 : 1) * (fxOn(s, p, 'seam') ? 2 : 1);
-  function rates(s, p) {
-    const out = { ice: 0, ore: 0, light: 0, shards: 0 };
-    const sk = p.mine * mineMult(s, p);
-    for (const r of RES) {
-      if (r === p.rich) out[r] += C.homeRich[r] + sk * C.mineRich[r];
-      else out[r] += (r === 'shards' ? C.minorShards : C.homeMinor) + sk * (r === 'shards' ? 0.05 : C.mineMinor);
-    }
-    for (const w of s.worlds) if (w.owner === p.id) for (const r in YIELD[w.type]) out[r] += YIELD[w.type][r] * C.depthMult(w.depth);
-    out.light *= lightFactor(p) * (p.tech.wings != null ? 1.4 : 1);
-    if (p.fallen) for (const r of RES) out[r] *= 0.4;
-    if (C.headStart === p.id) for (const r of RES) out[r] *= 1.4; // test switch: one runaway economy
-    return out;
-  }
-  const shipAtk = (p) => SHIPS.ship.atk * TIER[tierOf(p, 'ship')], shipDef = (p) => SHIPS.ship.def * TIER[tierOf(p, 'ship')];
-  function attackOf(p, ships) { return (ships.ship || 0) * shipAtk(p); }
-  const guardDef = (s, p) => shipDef(p) * (fxOn(s, p, 'shield') ? 2 : 1);
-  function homeDefence(p, s) { return C.homeGuns + guards(p) * shipDef(p) * (s && fxOn(s, p, 'shield') ? 2 : 1); }
-  function totalAttack(s, p) { return owned(s, p, 'ship') * shipAtk(p); }
-  function avgAttack(s) { const ps = s.players.filter((p) => !p.fallen); return ps.reduce((x, p) => x + totalAttack(s, p), 0) / Math.max(1, ps.length); }
-  // a Nest is set against the average fleet, so it stays a job for more than one player all game
-  function nestStrength(s, w) { return Math.round(Math.max(C.nestFloor * w.depth, C.nestAvgMult * avgAttack(s) * C.nestDepthK[w.depth]) * (1 + s.hunger / C.nestHunger) * (1 - w.wound)); }
+
+  /* ---------- the Scourge's numbers ---------- */
+  function nestStrength(s, w) { return Math.round((C.nestBase + C.nestDepth * w.depth) * (1 + C.nestGrow * s.t) * (1 + s.hunger / C.nestHunger) * (1 - w.wound)); }
   function hostile(s, w) {
+    if (!w || w.kind === 'horizon' || w.owner == null) return 0;
     if (w.nest) return nestStrength(s, w);
-    if (w.blight > 0 && !w.beaten && w.owner < 0) return Math.round(w.blight * (6 + 8 * w.depth) * (1 + s.hunger / C.nestHunger));
+    if (w.blight > 0 && !w.beaten && w.owner < 0) return Math.max(1, Math.round(w.blight * (6 + 8 * w.depth) * (1 + s.hunger / 300)));
     return 0;
   }
-  // worth of each resource: the fixed reference prices (with C.scarcity > 0, adjusted by what the whole table holds)
-  function values(s) {
-    const tot = {}; let mean = 0;
-    for (const r of RES) { tot[r] = s.players.reduce((x, p) => x + p.res[r] / VALUE[r], 0); mean += tot[r] / RES.length; }
-    const v = {}; for (const r of RES) v[r] = VALUE[r] * clamp(Math.pow((mean + 40) / (tot[r] + 40), C.scarcity), 0.6, 2.2);
-    return v;
-  }
-  // Ring points: segmentPoints each, or with segCurve on, 3, 3, 2, 2, then 1 for each further segment one player lights
-  const ringPoints = (n) => { if (!C.segCurve) return n * C.segmentPoints; let x = 0; for (let k = 0; k < n; k++) x += k < 2 ? 3 : k < 4 ? 2 : 1; return x; };
+  const ambush = (s) => Math.round(s.worlds.filter((w) => w.ring === 'furnace' && w.nest).reduce((x, w) => x + C.ambushFrac * nestStrength(s, w), 0));
+  const segCost = (k) => Math.round(C.segBase + C.segStep * k); // 6, 8, 9, 11, 12, 14, 15, 17
+
+  /* ---------- score ---------- */
+  const ringPoints = (n) => { let x = 0; for (let k = 0; k < n; k++) x += k < 2 ? 3 : k < 4 ? 2 : 1; return x; };
   function score(s, p) {
     let claims = 0; for (const w of s.worlds) if (w.owner === p.id) claims += w.depth;
-    const doc = s.over && doctrineMet(s, p) ? C.doctrinePoints : 0;
-    const ring = ringPoints(p.segments);
+    const doc = s.over && doctrineMet(s, p) ? C.doctrinePoints : 0, ring = ringPoints(p.segments);
     return { claims, favour: Math.round(p.favour * 10) / 10, ring, doctrine: doc, total: Math.round((claims + p.favour + ring + doc) * 10) / 10 };
   }
   function leader(s) { let best = -1, bs = -1, tie = false; for (const p of s.players) { const v = score(s, p).total; if (v > bs) { bs = v; best = p.id; tie = false; } else if (v === bs) tie = true; } return tie || bs <= 0 ? -1 : best; }
@@ -291,153 +218,134 @@
     const hw = s.worlds.filter((w) => w.owner === p.id);
     switch (p.doctrine) {
       case 'deep': return hw.some((w) => w.depth >= 4);
-      case 'lamp': return p.segments >= 3;
-      case 'neighbour': return p.st.helps >= 3;
-      case 'merchant': return p.st.trades >= 8;
+      case 'lamp': return p.segments >= 2;
+      case 'neighbour': return p.st.helps >= 2;
+      case 'path': return new Set(hw.map((w) => w.ring)).size >= 3;
       case 'iron': return p.st.minIntegrity >= 50;
-      case 'wide': return hw.length >= 5;
+      case 'wide': return hw.length >= 4;
     }
     return false;
   }
 
-  /* ---------- actions (people and CPUs use the same ones) ---------- */
-  function buy(s, pid, k, job) {
-    const p = s.players[pid], d = SHIPS[k];
-    if (!d || s.over) return { ok: false, why: 'no' };
-    const c = shipCost(s, p, k); if (!afford(p, c)) return { ok: false, why: 'not enough', need: deficit(p, c) };
-    pay(p, c, s, k); p.ships[k]++; if (k === 'ship' && job === 'mine') p.mine++;
+  /* ---------- orders: moves between planets (people and CPUs use the same calls) ---------- */
+  // why a move from one place to another is not allowed, or '' if it is
+  function moveBlock(s, p, from, to) {
+    if (s.over) return 'the match is over';
+    if (from === to) return 'pick another planet';
+    if (to !== 'hz') { const x = place(s, to); if (isHome(to) && x.id !== p.id) return `you can't land on ${x.name}'s home`; if (isHome(to) && x.fallen) return 'your home has fallen'; if (!isHome(to) && x.owner >= 0 && x.owner !== p.id) return `${x.name} is held by ${s.players[x.owner].name}`; }
+    const d = distBetween(s, from, to), r = reachOf(s, p);
+    if (d > r) return `out of reach: ${Math.round(d)} away, your fleets reach ${r}`;
+    return '';
+  }
+  function order(s, pid, from, to, shipsIn) {
+    const p = s.players[pid], ships = { ship: Math.max(0, Math.floor(shipsIn.ship || 0)), settler: Math.max(0, Math.floor(shipsIn.settler || 0)) };
+    if (!ships.ship && !ships.settler) return { ok: false, why: 'send at least one' };
+    if (to === 'hz' && ships.settler) return { ok: false, why: 'Settlers cannot build the Ring' };
+    const why = moveBlock(s, p, from, to); if (why) return { ok: false, why };
+    const f = free(p, from); if (ships.ship > f.ship || ships.settler > f.settler) return { ok: false, why: 'not that many there' };
+    const o = p.orders.find((x) => x.from === from && x.to === to);
+    if (o) { o.ship += ships.ship; o.settler += ships.settler; } else p.orders.push({ from, to, ship: ships.ship, settler: ships.settler });
     return { ok: true };
   }
-  function buyTech(s, pid, id, free) {
-    const p = s.players[pid], d = TECH[id];
-    if (!d || p.tech[id] != null || s.over) return { ok: false, why: 'no' };
-    if (d.req && p.tech[d.req] == null) return { ok: false, why: `needs ${TECH[d.req].name}` };
-    const c = techCost(s, p, id); if (!free && !afford(p, c)) return { ok: false, why: 'not enough', need: deficit(p, c) };
-    if (!free) pay(p, c, s, 'tech');
-    p.tech[id] = s.t; log(s, 'tech', `${p.name} learns ${d.name}.`, { p: pid });
-    return { ok: true };
-  }
-  const boostCost = (p) => Math.ceil(C.boostIce * Math.pow(C.boostGrowth, p.boosts));
-  function boost(s, pid) {
-    const p = s.players[pid], c = boostCost(p);
-    if (p.res.ice < c) return { ok: false, why: 'not enough ice', cost: c };
-    pay(p, { ice: c }, s, 'boost'); p.boosts++; p.a += 1; log(s, 'orbit', `${p.name} burns ${c} ice to lift its orbit.`, { p: pid }); return { ok: true };
-  }
-  // send ships from home to a world (fight, burn, claim) or to the Horizon (carry a Ring segment)
-  function launch(s, pid, target, shipsIn, o = {}) {
-    const p = s.players[pid], ships = clean(shipsIn);
-    if (s.over || !count(ships)) return { ok: false, why: 'no ships' };
-    if (target !== 'horizon') { const w = s.worlds[target]; if (w.owner >= 0) return { ok: false, why: `${w.name} is already held` }; if (w.rights && w.rights.p !== pid && w.rights.until > s.t) return { ok: false, why: `${s.players[w.rights.p].name} holds the rights to ${w.name}` }; }
-    const d = distTo(s, p, target); if (d > range(p)) return { ok: false, why: 'out of reach now' };
-    const fuel = fuelFor(s, p, ships, target);
-    if (p.res.ice < fuel) return { ok: false, why: `needs ${fuel} ice for fuel` };
-    let mined = o.mined || 0;
-    if (!o.fromCall) { mined = takeShips(p, ships); if (mined < 0) return { ok: false, why: 'not enough ships at home' }; }
-    pay(p, { ice: fuel }, s, 'fuel');
-    const t1 = s.t + Math.max(0.25, d / speed(p, s));
-    const m = { id: s.nextId++, owner: pid, target, ships, mined, t0: s.t, t1, from: homePos(p, s.t, s), to: targetPos(s, target, t1), phase: 'out', joint: o.joint || null, segment: !!o.segment };
-    s.missions.push(m);
-    if (!o.joint) log(s, 'launch', `${p.name} launches ${describe(ships)} toward ${target === 'horizon' ? 'the Horizon' : s.worlds[target].name}.`, { p: pid });
-    return { ok: true, mission: m, fuel };
-  }
-  // a Ring run: pay for one segment and send at least two Ships to fit it at the Horizon
-  function ringRun(s, pid, n) {
-    const p = s.players[pid]; n = Math.floor(n);
-    if (p.tech.ring == null) return { ok: false, why: 'needs Ring geometry' };
-    if (s.segments + s.missions.filter((m) => m.segment).length >= C.segments) return { ok: false, why: 'every segment is lit or on its way' };
-    if (n < C.ringCrew) return { ok: false, why: `a segment needs a crew of at least ${C.ringCrew} Ships` };
-    if (n > p.ships.ship) return { ok: false, why: 'not enough ships at home' };
-    const c = segmentCost(s, p); if (!afford(p, c)) return { ok: false, why: 'not enough to build the segment', need: deficit(p, c) };
-    if (distTo(s, p, 'horizon') > range(p)) return { ok: false, why: 'the Horizon is out of reach now' };
-    const fuel = fuelFor(s, p, { ship: n }, 'horizon');
-    if (p.res.ice < fuel + (c.ice || 0)) return { ok: false, why: `needs ${fuel} more ice for fuel` };
-    pay(p, c, s, 'ring'); p.fx.ringHalf = false;
-    return launch(s, pid, 'horizon', { ship: n }, { segment: true });
-  }
-  // a joint strike: the caller names a Nest and a muster date; everyone may commit ships in secret until then
-  function callJoint(s, pid, wid) {
-    const w = s.worlds[wid];
-    if (!w.nest) return { ok: false, why: 'only Nests need a joint strike' };
-    if (s.calls.some((c) => c.target === wid)) return { ok: false, why: 'already called' };
-    const c = { id: s.nextId++, target: wid, caller: pid, muster: Math.ceil(s.t + 1.5), commits: {}, mined: {}, said: {} };
-    s.calls.push(c); log(s, 'call', `${s.players[pid].name} calls a joint strike on ${w.name}. Muster in month ${c.muster + 1}.`, { p: pid, w: wid, call: c.id });
-    return { ok: true, call: c };
-  }
-  function commit(s, pid, callId, shipsIn) {
-    const c = s.calls.find((x) => x.id === callId), p = s.players[pid], ships = clean(shipsIn);
-    if (!c || c.launched) return { ok: false, why: 'gone' };
-    if (!count(ships)) return { ok: false, why: 'no ships' };
-    const mined = takeShips(p, ships); if (mined < 0) return { ok: false, why: 'not enough ships at home' };
-    const prev = c.commits[pid] || {}; for (const k in ships) prev[k] = (prev[k] || 0) + ships[k]; c.commits[pid] = prev; c.mined[pid] = (c.mined[pid] || 0) + mined;
-    const a = attackOf(p, prev), word = a <= 0 ? 'only a Settler' : a < 12 ? 'a few ships' : a < 40 ? 'a strong wing' : 'everything we can spare';
-    c.said[pid] = word; return { ok: true };
-  }
-  function uncommitTo(s, id, c) { returnShips(s.players[id], c.commits[id], c.mined[id]); }
-  function uncommit(s, pid, callId) { const c = s.calls.find((x) => x.id === callId); if (!c || !c.commits[pid]) return; uncommitTo(s, pid, c); delete c.commits[pid]; delete c.mined[pid]; delete c.said[pid]; }
-  // trade: the Exchange is always open but takes a 25% cut; deals with rivals are cheaper but go by convoy
-  function exchangeQuote(s, give, amount, get, p) { const v = values(s); return Math.floor((amount * v[give]) / v[get] * (1 - (p && fxOn(s, p, 'market') ? 0 : C.spread))); }
-  function exchange(s, pid, give, amount, get) {
-    const p = s.players[pid]; amount = Math.floor(amount);
-    if (give === get || amount <= 0 || p.res[give] < amount) return { ok: false, why: 'not enough' };
-    const got = exchangeQuote(s, give, amount, get, p);
-    if (got <= 0) return { ok: false, why: 'too small' };
-    p.res[give] -= amount; p.res[get] += got; s.stats.exchange += amount * values(s)[give]; p.st.exchanges++;
-    return { ok: true, got };
-  }
-  function reserveOf(s, Q, r) { return r === Q.rich ? 8 : r === 'ice' ? 8 : 4; }
-  // would `to` accept giving `ask` of `get` for `amount` of `give`? The same rule for every CPU, with the reasons it gives
-  function judge(s, from, to, give, amount, get, ask) {
-    const P = s.players[from], Q = s.players[to], v = values(s);
-    if (C.embargo === from || C.embargo === to) return { ok: false, why: `${Q.name} won't deal with ${P.name}` }; // test switch: the table shuns one player
-    if (Q.res[get] - ask < reserveOf(s, Q, get)) return { ok: false, why: `${Q.name} can't spare that much ${get}` };
-    let m = C.dealMargin; const L = leader(s);
-    if (L === from) m += C.leaderPremium;
-    m -= Math.min(0.1, (Q.owes && Q.owes[from] ? Q.owes[from] : 0) * 0.05);
-    const gain = amount * v[give], loss = ask * v[get] * (1 + m);
-    if (gain + 1e-9 < loss) return { ok: false, why: L === from ? `${Q.name}: "You're ahead. Make it worth our while."` : `${Q.name}: "Not at that price."`, fair: Math.floor((amount * v[give]) / (v[get] * (1 + m))) };
-    return { ok: true };
-  }
-  function propose(s, from, to, give, amount, get, ask) {
-    const P = s.players[from], Q = s.players[to]; amount = Math.floor(amount); ask = Math.floor(ask);
-    if (from === to || amount <= 0 || ask <= 0 || P.res[give] < amount) return { ok: false, why: 'not enough' };
-    if (Q.human) { // a person answers in their inbox
-      P.res[give] -= amount;
-      const o = { id: s.nextId++, from, to, give, amount, get, ask, until: s.t + 1 };
-      s.offers.push(o); return { ok: true, pending: true, offer: o };
+  function cancelOrder(s, pid, i) { const p = s.players[pid]; if (i < 0 || i >= p.orders.length) return { ok: false }; p.orders.splice(i, 1); return { ok: true }; }
+  // what a strike on a place would face, counting ships already there and your other orders to it
+  function preview(s, pid, to, ships) {
+    const p = s.players[pid], x = to === 'hz' ? null : place(s, to);
+    if (to === 'hz') {
+      const amb = ambush(s), mine = (ships.ship || 0) + p.orders.filter((o) => o.to === 'hz').reduce((a, o) => a + o.ship, 0);
+      const P = mine * (shipAtk(p) + shipDef(p)) * hymn(s, p);
+      return { kind: 'ring', E: amb, A: Math.round(P), win: P >= amb, work: mine * (p.fx.ringplans === nowT(s) ? 2 : 1), need: segCost(s.segments) - s.ring.prog };
     }
-    const j = judge(s, from, to, give, amount, get, ask);
-    if (!j.ok) return j;
-    P.res[give] -= amount; Q.res[get] -= ask; settle(s, P, Q, give, amount, get, ask); return { ok: true };
-  }
-  function answerOffer(s, pid, offerId, yes) {
-    const i = s.offers.findIndex((o) => o.id === offerId && o.to === pid); if (i < 0) return { ok: false };
-    const o = s.offers[i], P = s.players[o.from], Q = s.players[o.to]; s.offers.splice(i, 1);
-    if (yes && Q.res[o.get] >= o.ask) { Q.res[o.get] -= o.ask; settle(s, P, Q, o.give, o.amount, o.get, o.ask); return { ok: true }; }
-    P.res[o.give] += o.amount; return { ok: true, declined: true };
-  }
-  // both halves travel by convoy between the two homes
-  function settle(s, P, Q, give, amount, get, ask) {
-    const d = dist(homePos(P, s.t, s), homePos(Q, s.t, s)), t1 = s.t + Math.max(0.3, d / 12);
-    s.convoys.push({ id: s.nextId++, from: P.id, to: Q.id, res: give, amount, t0: s.t, t1 });
-    s.convoys.push({ id: s.nextId++, from: Q.id, to: P.id, res: get, amount: ask, t0: s.t, t1 });
-    P.st.trades++; Q.st.trades++; s.stats.trades++; const v = values(s); s.stats.tradeValue += amount * v[give];
-    log(s, 'trade', `${P.name} trades ${amount} ${give} for ${Q.name}'s ${ask} ${get}.`, { p: P.id, q: Q.id });
+    const E = hostile(s, x);
+    if (!E) return { kind: isHome(to) || (x.owner === p.id) ? 'home' : x.blight > 0 ? 'burn' : 'clean', E: 0 };
+    let A = ((ships.ship || 0) + at(p, to).ship + p.orders.filter((o) => o.to === to).reduce((a, o) => a + o.ship, 0)) * shipAtk(p) * hymn(s, p);
+    let others = 0; for (const q of s.players) if (q !== p) others += at(q, to).ship * shipAtk(q);
+    const rally = s.rallies.find((r) => r.key === to);
+    return { kind: x.nest ? 'nest' : 'strike', E, A: Math.round(A), others: Math.round(others), rally: rally ? rally.muster : null, win: A + others >= E };
   }
 
-  /* ---------- cards and the draft ---------- */
+  /* ---------- cards ---------- */
   function drawCard(s) {
     if (!s.deck.length) { s.deck = shuffle(s, s.discard); s.discard = []; }
     return s.deck.pop() || null;
   }
-  // five cards face up; the lowest score picks first (ties rotate); the card nobody takes is discarded
+  const handMax = (p) => C.handMax + (p.perk === 'lore' ? 1 : 0);
+  // the places a card can be dragged onto right now (null when it needs none)
+  function cardTargets(s, p, id) {
+    const need = (CARDS[id] || BASICS[id]).need;
+    const inReach = (key) => Object.keys(p.at).some((k) => k !== key && at(p, k).ship + at(p, k).settler > 0 && distBetween(s, k, key) <= reachOf(s, p)) || planetsOf(s, p).some((k) => k !== key && distBetween(s, k, key) <= reachOf(s, p));
+    if (need === 'mine') return planetsOf(s, p);
+    if (need === 'world') return s.worlds.filter((w) => !w.nest && w.owner < 0 && w.blight > 0 && inReach(w.key)).map((w) => w.key);
+    if (need === 'nest') return s.worlds.filter((w) => w.nest && inReach(w.key)).map((w) => w.key);
+    return null;
+  }
+  function canPlay(s, p, id, target) {
+    if (s.over) return { ok: false, why: 'the match is over' };
+    if (s.draft) return { ok: false, why: 'finish the draft first' };
+    const c = CARDS[id] || BASICS[id];
+    if (c.up && p.up[id]) return { ok: false, why: 'you already have this upgrade' };
+    if (id === 'build' && p.light < shipCost(s, p)) return { ok: false, why: `needs ${shipCost(s, p)} light` };
+    if (id === 'settle' && p.light < settlerCost(s, p)) return { ok: false, why: `needs ${settlerCost(s, p)} light` };
+    if (id === 'rally' && s.rallies.some((r) => r.by === p.id)) return { ok: false, why: 'you already have a joint strike called' };
+    if (id === 'rally' && target != null && s.rallies.some((r) => r.key === target)) return { ok: false, why: 'a joint strike is already called there' };
+    if (id === 'beacon' && !s.raids.some((r) => r.pid === p.id)) return { ok: false, why: 'no raid is aimed at you' };
+    if (c.need) {
+      const T = cardTargets(s, p, id);
+      if (!T.length) return { ok: false, why: { mine: 'you have no planet', world: 'no blighted world is in your reach', nest: 'no Nest is in your reach' }[c.need] };
+      if (target != null && !T.includes(target)) return { ok: false, why: { mine: 'drop it on your home or a world you hold', world: 'drop it on a blighted world in your reach (not a Nest, not held)', nest: 'drop it on a Nest in your reach' }[c.need] };
+    }
+    return { ok: true };
+  }
+  function playBasic(s, pid, id, target) {
+    const p = s.players[pid], can = canPlay(s, p, id, target); if (!can.ok) return can;
+    if (target == null && BASICS[id].need === 'mine') target = p.fallen ? planetsOf(s, p)[0] : p.key;
+    if (target == null) return { ok: false, why: 'drop it on a Nest in your reach' };
+    if (id === 'build') { const c = shipCost(s, p); p.light -= c; add(p, target, 'ship', 1); p.built++; s.stats.shipsBuilt++; return { ok: true, cost: c }; }
+    if (id === 'settle') { const c = settlerCost(s, p); p.light -= c; add(p, target, 'settler', 1); return { ok: true, cost: c }; }
+    if (id === 'rally') {
+      const w = place(s, target);
+      s.rallies.push({ key: target, by: pid, muster: s.t + C.rallyIn }); s.stats.rallies++;
+      log(s, 'rally', `${p.name} calls a joint strike on the Nest at ${w.name}. Ships that reach it by the end of turn ${s.t + C.rallyIn + 1} fight it together.`, { p: pid, key: target });
+      return { ok: true };
+    }
+    return { ok: false, why: 'no such card' };
+  }
+  function playCard(s, pid, handIdx, target) {
+    const p = s.players[pid], id = p.hand[handIdx];
+    if (!id) return { ok: false, why: 'no such card' };
+    const can = canPlay(s, p, id, target); if (!can.ok) return can;
+    const c = CARDS[id];
+    if (c.need && target == null) { if (c.need === 'mine') target = p.fallen ? planetsOf(s, p)[0] : p.key; else return { ok: false, why: c.need === 'nest' ? 'drop it on a Nest in your reach' : 'drop it on a blighted world in your reach' }; }
+    p.hand.splice(handIdx, 1); s.discard.push(id); p.st.cardsPlayed++; s.stats.cards++;
+    let note = '';
+    switch (id) {
+      case 'shipwrights': add(p, target, 'ship', 3); break;
+      case 'charter': add(p, target, 'settler', 1); break;
+      case 'hymn': p.fx.hymn = s.t; break;
+      case 'tailwind': p.fx.tailwind = s.t; break;
+      case 'windfall': p.light += 15; break;
+      case 'tribute': for (const q of s.players) if (q !== p) { const n = Math.min(Math.floor(q.light), 4); q.light -= n; p.light += n; } break;
+      case 'seam': p.fx.seam = s.t + C.fxTurns; break;
+      case 'shield': p.fx.shield = s.t + C.fxTurns; break;
+      case 'beacon': { const rs = s.raids.filter((r) => r.pid === pid); s.raids = s.raids.filter((r) => r.pid !== pid); note = ` ${rs.length} raid${rs.length > 1 ? 's turn' : ' turns'} back.`; break; }
+      case 'flare': { const w = place(s, target); w.blight = 0; w.beaten = false; w.rights = { p: pid, until: s.t + 3 }; note = ` ${w.name} burns clean.`; break; }
+      case 'sappers': { const w = place(s, target); w.wound = Math.max(w.wound, 0.5); note = ` The Nest at ${w.name} is weakened.`; break; }
+      case 'eclipse': s.hunger = Math.max(0, s.hunger - 12); break;
+      case 'ringplans': p.fx.ringplans = s.t; break;
+      default: if (c.up) p.up[id] = true;
+    }
+    log(s, 'card', `${p.name} plays ${c.name}.${note}`, { p: pid, card: id, key: target });
+    return { ok: true };
+  }
+  // the draft: five cards face up; the lowest score picks first (ties take turns); the card nobody takes is thrown away
   function startDraft(s, o = {}) {
     if (s.draft || C.noCards) return;
     const row = o.row ? o.row.slice() : []; while (row.length < C.draftRow) { const c = drawCard(s); if (!c) break; row.push(c); }
-    if (o.row) for (const id of o.row) { const k = s.deck.indexOf(id); if (k >= 0) s.deck.splice(k, 1); } // a fixed row still comes out of the deck
-    const rot = Math.floor(s.month / C.draftEvery) % 4;
+    if (o.row) for (const id of o.row) { const k = s.deck.indexOf(id); if (k >= 0) s.deck.splice(k, 1); }
+    const rot = Math.floor(s.t / C.draftEvery) % 4;
     const order = s.players.map((p) => p.id).sort((a, b) => score(s, s.players[a]).total - score(s, s.players[b]).total || ((a - rot + 4) % 4) - ((b - rot + 4) % 4));
     if (o.first != null && o.first >= 0) { order.splice(order.indexOf(o.first), 1); order.unshift(o.first); }
-    s.draft = { row, order, i: 0, picks: {}, month: s.month };
+    s.draft = { row, order, i: 0, picks: {}, t: s.t };
     s.stats.drafts++;
     log(s, 'draft', `The draft: ${row.length} cards face up. ${s.players[order[0]].name} picks first.`);
     draftAdvance(s);
@@ -445,524 +353,381 @@
   const draftWaiting = (s) => !!(s.draft && s.players[s.draft.order[s.draft.i]].human);
   function draftAdvance(s) {
     const D = s.draft;
-    while (D && D.i < D.order.length) {
-      const p = s.players[D.order[D.i]];
-      if (p.human) return;
-      takeCard(s, p, cpuPick(s, p, D.row));
-    }
+    while (D && D.i < D.order.length) { const p = s.players[D.order[D.i]]; if (p.human) return; takeCard(s, p, cpuPick(s, p, D.row)); }
     if (D) { for (const c of D.row) s.discard.push(c); s.draft = null; }
   }
   function takeCard(s, p, idx) {
     const D = s.draft, id = D.row.splice(idx, 1)[0];
     p.hand.push(id); D.picks[p.id] = id; D.i++;
-    if (p.hand.length > C.handMax) { const out = p.hand.shift(); s.discard.push(out); log(s, 'card', `${p.name}'s hand is full: ${CARDS[out].name} is let go.`, { p: p.id }); }
+    if (p.hand.length > handMax(p)) { const out = p.hand.shift(); s.discard.push(out); log(s, 'card', `${p.name}'s hand is full: ${CARDS[out].name} is let go.`, { p: p.id }); }
     log(s, 'draft', `${p.name} takes ${CARDS[id].name}.`, { p: p.id, card: id });
   }
   function draftPick(s, pid, idx) {
     const D = s.draft; if (!D || D.order[D.i] !== pid || idx < 0 || idx >= D.row.length) return { ok: false, why: 'not your pick' };
     takeCard(s, s.players[pid], idx); draftAdvance(s); return { ok: true };
   }
-  // targets a card can be played on right now (null when it needs none)
-  function cardTargets(s, p, id) {
-    const need = CARDS[id].need;
-    if (need === 'world') return s.worlds.filter((w) => !w.nest && w.owner < 0 && w.blight > 0 && w.burning == null && distTo(s, p, w.id) <= range(p)).map((w) => w.id);
-    if (need === 'nest') return s.worlds.filter((w) => w.nest && w.wound < 0.5 && distTo(s, p, w.id) <= range(p)).map((w) => w.id);
-    if (need === 'raid') return s.missions.filter((m) => m.raid && m.victim === p.id).map((m) => m.id);
-    return null;
-  }
-  function cheapestTech(s, p) { const v = values(s); let best = null, bv = 1e9; for (const id in TECH) { const d = TECH[id]; if (p.tech[id] != null || (d.req && p.tech[d.req] == null)) continue; const c = techCost(s, p, id), w = RES.reduce((a, r) => a + (c[r] || 0) * v[r], 0); if (w < bv) { bv = w; best = id; } } return best; }
-  function canPlay(s, p, id) {
-    if (CARDS[id].need) { const t = cardTargets(s, p, id); if (!t.length) return { ok: false, why: { raid: 'no raid is on its way to you', world: 'no blighted world (not a Nest, not held) is in your reach', nest: 'no Nest is in your reach' }[CARDS[id].need] }; }
-    if (id === 'blueprints' && !cheapestTech(s, p)) return { ok: false, why: 'there is no technology left for you to learn' };
-    return { ok: true };
-  }
-  function playCard(s, pid, handIdx, target) {
-    const p = s.players[pid], id = p.hand[handIdx];
-    if (!id || s.over) return { ok: false, why: 'no such card' };
-    const can = canPlay(s, p, id); if (!can.ok) return can;
-    const T = CARDS[id].need && CARDS[id].need !== 'raid' ? cardTargets(s, p, id) : null;
-    if (T && !T.includes(target)) return { ok: false, why: 'pick a target in your reach' };
-    p.hand.splice(handIdx, 1); s.discard.push(id); p.st.cardsPlayed++; s.stats.cards++;
-    const until = s.t + C.fxMonths;
-    let note = '';
-    switch (id) {
-      case 'shipwrights': p.ships.ship += 2; break;
-      case 'charter': p.ships.settler += 1; break;
-      case 'hymn': p.fx.hymn = (p.fx.hymn || 0) + 1; break;
-      case 'tailwind': p.fx.tailwind = until; break;
-      case 'seam': p.fx.seam = until; break;
-      case 'windfall': p.res.ice += 12; p.res.ore += 12; p.res.light += 12; break;
-      case 'relics': p.res.shards += 6; break;
-      case 'market': p.fx.market = until; break;
-      case 'tribute': for (const q of s.players) if (q !== p) { const n = Math.min(Math.floor(q.res[q.rich]), q.rich === 'shards' ? 1 : 4); q.res[q.rich] -= n; p.res[q.rich] += n; } break;
-      case 'shield': p.fx.shield = until; break;
-      case 'beacon': { const rs = s.missions.filter((m) => m.raid && m.victim === pid); for (const m of rs) s.missions.splice(s.missions.indexOf(m), 1); note = ` ${rs.length} raid${rs.length > 1 ? 's turn' : ' turns'} back.`; break; }
-      case 'slingshot': p.a += 2; break;
-      case 'flare': { const w = s.worlds[target]; w.blight = 0; w.beaten = false; w.rights = { p: pid, until: s.t + 6 }; note = ` ${w.name} burns clean.`; break; }
-      case 'sappers': { const w = s.worlds[target]; w.wound = Math.max(w.wound, 0.5); note = ` The Nest on ${w.name} is weakened.`; break; }
-      case 'eclipse': s.hunger = Math.max(0, s.hunger - 12); break;
-      case 'blueprints': { const t = cheapestTech(s, p); buyTech(s, pid, t, true); note = ` They learn ${TECH[t].name}.`; break; }
-      case 'ringplans': p.fx.ringHalf = true; break;
-    }
-    s.lastPlays.push({ t: s.t, p: pid, card: id }); if (s.lastPlays.length > 12) s.lastPlays.shift();
-    log(s, 'card', `${p.name} plays ${CARDS[id].name}.${note}`, { p: pid, card: id, w: CARDS[id].need === 'world' || CARDS[id].need === 'nest' ? target : undefined });
-    return { ok: true };
-  }
+  const nextDraft = (s) => { if (C.noCards) return null; let t = s.t + 1; while (t % C.draftEvery !== 0) t++; return t < C.turns ? t : null; };
 
   /* ---------- battles ---------- */
-  // fraction of a force lost: small when it wins big, most of it when it loses
+  // the share of a force lost: small when it wins big, most of it when it loses
   function lossFrac(P, E) { return P >= E ? 0.4 * Math.pow(E / Math.max(P, 1e-6), 1.5) : clamp(0.55 + 0.35 * (E / Math.max(P, 1e-6) - 1), 0.55, 0.95); }
-  function lose(s, ships, f, keep) { const lost = {}; for (const k in ships) { if (keep && keep[k]) continue; const n = ships[k]; let x = Math.floor(n * f); if (s.R() < n * f - x) x++; if (x) { ships[k] -= x; lost[k] = x; } } return lost; }
-  function hymn(p) { if (p.fx.hymn > 0) { p.fx.hymn--; return 1.5; } return 1; }
-  function resolveStrike(s, w, contingents) { // contingents: [{p, m}]
+  function loseShips(s, n, f) { let x = Math.floor(n * f); if (s.R() < n * f - x) x++; return Math.min(n, x); }
+  // all Ships present at a hostile world fight it together
+  function battle(s, w, arrivals) {
     const E = hostile(s, w), wasNest = w.nest;
-    let A = 0; const parts = contingents.map(({ p, m }) => { const a = attackOf(p, m.ships) * hymn(p) * (0.9 + 0.2 * s.R()); A += a; return a; });
+    const cont = s.players.filter((p) => at(p, w.key).ship > 0);
+    if (!cont.length) return null;
+    let A = 0; const parts = cont.map((p) => { const a = at(p, w.key).ship * shipAtk(p) * hymn(s, p) * (0.9 + 0.2 * s.R()); A += a; return a; });
     const won = A >= E, f = lossFrac(A, E);
-    contingents.forEach(({ m }) => lose(s, m.ships, f, won ? { settler: 1 } : null));
-    const names = contingents.map(({ p }) => p.name).join(' + ');
+    s.stats.battles++; if (cont.length > 1) s.stats.joint++;
+    const lost = {};
+    cont.forEach((p) => { const n = loseShips(s, at(p, w.key).ship, f); lost[p.id] = n; add(p, w.key, 'ship', -n); });
+    const names = cont.map((p) => p.name).join(' + ');
     if (won) {
+      s.stats.battlesWon++; if (cont.length > 1) s.stats.jointWon++;
       let best = 0; parts.forEach((a, i) => { if (a > parts[best]) best = i; });
-      const winner = contingents[best].p;
-      w.nest = false; w.beaten = true; w.stun = 3; w.wound = 0; w.blight = Math.min(w.blight, C.beatenBlight);
-      w.rights = { p: winner.id, until: s.t + 6 };
+      const winner = cont[best]; winner.st.battlesWon++;
+      w.nest = false; w.beaten = true; w.wound = 0; w.blight = Math.min(w.blight, C.beatenBlight);
+      w.rights = { p: winner.id, until: s.t + 4 };
+      s.raids = s.raids.filter((r) => r.from !== w.key);
       if (wasNest) {
         s.hunger = Math.max(0, s.hunger - C.hungerClear); s.stats.nestsBeaten++;
-        const loot = 3 * w.depth; contingents.forEach(({ p }, i) => { p.res.shards += Math.round((loot * parts[i]) / Math.max(A, 1)); });
-        contingents.forEach(({ p }, i) => { if (i !== best && parts[i] > 0) { p.favour += (w.depth * C.favourShare); p.st.helps++; const o = (winner.owes = winner.owes || {}); o[p.id] = (o[p.id] || 0) + 1; } });
+        cont.forEach((p, i) => { p.light += Math.round((4 * w.depth * parts[i]) / Math.max(A, 1)); if (i !== best && parts[i] > 0) { p.favour += w.depth * C.favourShare; p.st.helps++; } });
       }
-      log(s, 'battle', `${names} beat ${wasNest ? 'the Nest on ' : ''}${w.name} (${Math.round(A)} against ${E}). ${winner.name} wins the right to claim it${contingents.length > 1 ? '; the others earn Favour' : ''}.`, { w: w.id, won: true, p: winner.id });
+      log(s, 'battle', `${names} beat ${wasNest ? 'the Nest at ' : ''}${w.name} (${Math.round(A)} against ${E}). ${cont.length > 1 ? `${winner.name} sent the most and may claim it; the others earn Favour.` : 'The Ships stay to burn the Blight off.'}`, { key: w.key, won: true, p: winner.id, ps: cont.map((p) => p.id), A: Math.round(A), E, lost, nest: wasNest });
     } else {
-      if (w.nest) w.wound = Math.min(0.5, w.wound + (0.35 * A) / Math.max(E, 1));
-      log(s, 'battle', `${names} ${contingents.length > 1 ? 'are' : 'is'} thrown back from ${w.name} (${Math.round(A)} against ${E}).`, { w: w.id, won: false });
+      if (w.nest) w.wound = Math.min(0.5, w.wound + (0.3 * A) / Math.max(E, 1));
+      // survivors fall back to where they came from (or home); a Settler goes with them
+      for (const p of cont) retreat(s, p, w.key, arrivals);
+      log(s, 'battle', `${names} ${cont.length > 1 ? 'are' : 'is'} thrown back from ${w.name} (${Math.round(A)} against ${E}).`, { key: w.key, won: false, ps: cont.map((p) => p.id), A: Math.round(A), E, lost, nest: wasNest });
     }
-    return { won, A, E };
+    return won;
+  }
+  function retreat(s, p, key, arrivals) {
+    const a = at(p, key); if (!a.ship && !a.settler) return;
+    const src = (arrivals[key] || []).filter((x) => x.p === p.id);
+    let ship = a.ship, settler = a.settler;
+    for (const x of src) {
+      if (!ship && !settler) break;
+      const back = isHome(x.from) && place(s, x.from).fallen ? null : x.from;
+      const dest = back && (isHome(back) || place(s, back).owner === p.id || place(s, back).owner < 0) ? back : p.key;
+      const ns = Math.min(ship, x.ship), nt = Math.min(settler, x.settler);
+      if (ns) { add(p, dest, 'ship', ns); ship -= ns; } if (nt) { add(p, dest, 'settler', nt); settler -= nt; }
+      s.report.retreats.push({ p: p.id, from: key, to: dest, ship: ns, settler: nt });
+    }
+    const home = p.fallen ? (planetsOf(s, p)[0] || null) : p.key;
+    if ((ship || settler) && home) { add(p, home, 'ship', ship); add(p, home, 'settler', settler); s.report.retreats.push({ p: p.id, from: key, to: home, ship, settler }); }
+    delete p.at[key];
   }
 
-  /* ---------- the month ---------- */
-  function step(s, dt) {
-    if (s.over) return;
-    let left = dt;
-    while (left > 1e-9 && !s.over && !draftWaiting(s)) {
-      const toMonth = s.month + 1 - s.t, h = Math.min(left, toMonth, 0.25);
-      advance(s, h); left -= h;
-      if (s.t >= s.month + 1 - 1e-9) { s.t = s.month + 1; s.month++; monthly(s); }
-    }
-  }
-  function advance(s, h) {
+  /* ---------- the turn ---------- */
+  function endTurn(s) {
+    if (s.over) return { ok: false, why: 'the match is over' };
+    if (s.draft) return { ok: false, why: 'finish the draft first' };
+    s.report = { t: s.t, moves: [], retreats: [], events: [], ring: [] };
+    // everyone plans at once: the CPUs decide now, without seeing anyone's orders
+    for (const p of s.players) if (!p.human && !p.fallen) cpuPlan(s, p);
+    const t0 = s.t;
+    // 1. every fleet flies at once
+    const arrivals = {};
     for (const p of s.players) {
-      const r = rates(s, p); for (const k of RES) p.res[k] += r[k] * h;
-      p.th += (TAU * h) / period(p.a);
-    }
-    s.t += h;
-    for (const m of s.missions.slice()) {
-      if (m.phase === 'out' && s.t >= m.t1) arrive(s, m);
-      else if (m.phase === 'burn') burnStep(s, m, h);
-      else if (m.phase === 'back' && s.t >= m.t1) { returnShips(s.players[m.owner], m.ships, m.mined); s.missions.splice(s.missions.indexOf(m), 1); }
-    }
-    for (const c of s.convoys.slice()) if (s.t >= c.t1) { s.players[c.to].res[c.res] += c.amount; s.convoys.splice(s.convoys.indexOf(c), 1); }
-  }
-  function sendHome(s, m) {
-    const p = s.players[m.owner];
-    if (!count(m.ships)) { s.missions.splice(s.missions.indexOf(m), 1); return; }
-    const from = m.target === 'horizon' ? [Math.cos(m.t1) * C.ringR, Math.sin(m.t1) * C.ringR] : worldPos(s.worlds[m.target], s.t);
-    const d = dist(from, homePos(p, s.t, s)), t1 = s.t + Math.max(0.25, d / speed(p, s));
-    Object.assign(m, { phase: 'back', from, t0: s.t, t1, to: homePos(p, t1, s) });
-  }
-  function arrive(s, m) {
-    const p = s.players[m.owner];
-    if (m.raid) { raidArrive(s, m); return; }
-    if (m.target === 'horizon') { ringArrive(s, m); return; }
-    const w = s.worlds[m.target];
-    if (m.joint) {
-      m.phase = 'wait';
-      const c = s.calls.find((x) => x.id === m.joint), all = s.missions.filter((x) => x.joint === m.joint);
-      if (all.some((x) => x.phase === 'out')) return;
-      if (c) s.calls.splice(s.calls.indexOf(c), 1); s.stats.joint++;
-      const res = w.nest ? resolveStrike(s, w, all.map((x) => ({ p: s.players[x.owner], m: x }))) : { won: true };
-      if (res.won) s.stats.jointWon++;
-      for (const x of all) { x.joint = null; afterFight(s, x, res.won); }
-      return;
-    }
-    if (w.owner >= 0 || (w.rights && w.rights.p !== p.id && w.rights.until > s.t)) { log(s, 'launch', `${p.name}'s fleet finds ${w.name} already taken and turns home.`, { p: p.id }); sendHome(s, m); return; }
-    let won = true;
-    if (hostile(s, w) > 0) {
-      if (attackOf(p, m.ships) <= 0) {
-        // a Settler that gets there before its own strike fleet waits for it
-        const ally = s.missions.find((x) => x !== m && x.owner === p.id && x.target === w.id && x.phase === 'out' && !x.joint);
-        if (ally) { m.t1 = Math.max(m.t1, ally.t1) + 0.01; return; }
-        log(s, 'launch', `${p.name}'s Settler finds ${w.name} still blighted and turns home.`, { p: p.id }); sendHome(s, m); return;
+      for (const o of p.orders) {
+        const f = { ship: Math.min(o.ship, at(p, o.from).ship), settler: Math.min(o.settler, at(p, o.from).settler) };
+        if (!f.ship && !f.settler) continue;
+        add(p, o.from, 'ship', -f.ship); add(p, o.from, 'settler', -f.settler);
+        s.report.moves.push({ p: p.id, from: o.from, to: o.to, ship: f.ship, settler: f.settler });
+        (arrivals[o.to] = arrivals[o.to] || []).push({ p: p.id, from: o.from, ship: f.ship, settler: f.settler });
       }
-      s.stats.solo++; won = resolveStrike(s, w, [{ p, m }]).won;
+      p.orders = [];
     }
-    afterFight(s, m, won);
-  }
-  // after a win the rights holder's fleet stays to burn the Blight off; a Settler with it claims the world once it is clean
-  function afterFight(s, m, won) {
-    const w = s.worlds[m.target], p = s.players[m.owner];
-    const mine = !w.rights || w.rights.p === p.id || w.rights.until <= s.t;
-    if (won && mine && w.owner < 0 && w.blight > 0) {
-      const other = s.missions.find((x) => x !== m && x.owner === p.id && x.phase === 'burn' && x.target === w.id);
-      if (other) { for (const k in m.ships) other.ships[k] = (other.ships[k] || 0) + m.ships[k]; other.mined = (other.mined || 0) + (m.mined || 0); s.missions.splice(s.missions.indexOf(m), 1); return; }
-      if (w.burning == null || w.burning === p.id) { m.phase = 'burn'; w.burning = p.id; return; }
-    }
-    if (won && mine && w.owner < 0 && w.blight <= 0 && m.ships.settler > 0) claim(s, m, w);
-    sendHome(s, m);
-  }
-  function burnStep(s, m, h) {
-    const w = s.worlds[m.target], p = s.players[m.owner], crew = (m.ships.ship || 0) + (m.ships.settler || 0);
-    w.blight = Math.max(0, w.blight - ((crew * C.burnShip * (p.tech.lenses != null ? 1.5 : 1)) / (0.6 + 0.2 * w.depth)) * h);
-    if (w.blight <= 0) {
-      w.burning = null; w.beaten = false; log(s, 'burn', `${p.name}'s Ships burn ${w.name} clean.`, { p: p.id, w: w.id });
-      if (m.ships.settler > 0 && w.owner < 0) claim(s, m, w);
-      sendHome(s, m);
-    }
-  }
-  function claim(s, m, w) {
-    const p = s.players[m.owner]; m.ships.settler--; w.owner = p.id; w.rights = null; w.beaten = false; w.blight = 0; p.st.claimsEver++;
-    log(s, 'claim', `${p.name} claims ${w.name} in ${RINGS.find((r) => r.key === w.ring).name} (+${w.depth}).`, { p: p.id, w: w.id });
-  }
-  const ambush = (s) => Math.round(s.worlds.filter((w) => w.ring === 'furnace' && w.nest).reduce((x, w) => x + C.ambushFrac * nestStrength(s, w), 0));
-  function ringArrive(s, m) {
-    const p = s.players[m.owner], amb = ambush(s);
-    let ok = true;
-    if (amb > 0) {
-      const P = (attackOf(p, m.ships) + (m.ships.ship || 0) * shipDef(p)) * hymn(p);
-      ok = P >= amb; lose(s, m.ships, lossFrac(P, amb));
-      log(s, 'battle', ok ? `${p.name}'s Ring crew fights off a Furnace ambush (${Math.round(P)} against ${amb}).` : `A Furnace ambush wrecks ${p.name}'s Ring segment (${Math.round(P)} against ${amb}).`, { p: p.id, won: ok });
-    }
-    if (ok && m.segment && s.segments < C.segments) {
-      s.segments++; p.segments++; s.segOwner.push(p.id); s.hunger = Math.max(0, s.hunger - C.hungerSegment);
-      log(s, 'ring', `${p.name} lights segment ${s.segments} of the Lantern Ring.`, { p: p.id });
-    }
-    m.segment = false;
-    sendHome(s, m);
-    if (s.segments >= C.segments) end(s, 'ring');
-  }
-  function raidArrive(s, m) {
-    const p = s.players[m.victim], D = homeDefence(p, s), R = m.strength, g = guards(p);
-    s.stats.raids++;
-    const gLost = Math.min(g, Math.round(g * lossFrac(D, R)));
-    p.ships.ship -= gLost;
-    if (D >= R) { s.stats.raidsWon++; log(s, 'raid', `${p.name} beats off a raid from ${s.worlds[m.from].name} (${Math.round(D)} against ${R}).`, { p: p.id, won: true }); }
-    else {
-      const mLost = Math.round(p.mine * C.minerLoss); p.ships.ship -= mLost; p.mine -= mLost;
-      const dmg = Math.round(Math.min(C.raidDamage, (40 * (R - D)) / R)); p.integrity = Math.max(0, p.integrity - dmg); p.st.minIntegrity = Math.min(p.st.minIntegrity, p.integrity);
-      for (const r of RES) p.res[r] *= 0.9;
-      log(s, 'raid', `A raid from ${s.worlds[m.from].name} breaks through at ${p.name} (${Math.round(D)} against ${R}): −${dmg} integrity${mLost ? `, ${mLost} mining Ship${mLost > 1 ? 's' : ''} lost` : ''}.`, { p: p.id, won: false });
-      if (p.integrity <= 0 && !p.fallen) { p.fallen = true; log(s, 'fall', `${p.name} has fallen. Its people hold on, but it makes a fraction of what it did.`, { p: p.id }); }
-    }
-    p.mine = clamp(p.mine, 0, p.ships.ship);
-    s.missions.splice(s.missions.indexOf(m), 1);
-  }
-  const decayRate = (s, p) => (C.decayBase + C.decayHunger * s.hunger) * (1 - 0.08 * s.segments) * (p.tech.thrusters != null ? 0.7 : 1) * (p.perks.decay ? 0.85 : 1);
-  function monthly(s) {
-    const T = s.t;
-    // the Scourge: Blight grows, spores spread along close passes, worlds at full Blight become Nests
+    s.t = t0 + 1;
+    // 2. the Horizon: every crew arriving this turn faces the Furnace ambush together, then builds
+    if (arrivals.hz) ringArrive(s, arrivals.hz);
+    for (const key in arrivals) if (key !== 'hz') for (const x of arrivals[key]) { const p = s.players[x.p]; add(p, key, 'ship', x.ship); add(p, key, 'settler', x.settler); }
+    if (s.over) { const rep = s.report; s.report = null; return { ok: true, report: rep }; }
+    // 3. battles: everyone at a hostile world fights it together; a called Nest waits for its muster
     for (const w of s.worlds) {
-      if (w.stun > 0) { w.stun--; continue; }
-      if (w.owner < 0 && w.blight > 0 && !w.nest && w.burning == null) w.blight = Math.min(1, w.blight + C.blightGrow * w.depth * (0.4 + s.hunger / 150));
-      if (w.owner >= 0) w.blight = Math.max(0, w.blight - 0.05);
-      if (w.wound > 0) w.wound = Math.max(0, w.wound - 0.1);
+      if (!hostile(s, w)) continue;
+      const rally = s.rallies.find((r) => r.key === w.key);
+      if (rally && rally.muster > t0) continue;
+      if (rally) {
+        s.rallies.splice(s.rallies.indexOf(rally), 1);
+        let A = 0; for (const p of s.players) A += at(p, w.key).ship * shipAtk(p) * hymn(s, p);
+        if (A < C.musterMin * hostile(s, w)) {
+          for (const p of s.players) if (at(p, w.key).ship || at(p, w.key).settler) retreat(s, p, w.key, {});
+          log(s, 'rally', `The joint strike on ${w.name} stands down: ${Math.round(A)} against ${hostile(s, w)} is too few. The Ships go home.`, { key: w.key, won: false });
+          continue;
+        }
+      }
+      if (s.players.some((p) => at(p, w.key).ship > 0)) battle(s, w, arrivals);
+      else for (const p of s.players) if (at(p, w.key).settler) retreat(s, p, w.key, arrivals); // a Settler alone can't land on a blighted world
     }
-    const pos = s.worlds.map((w) => worldPos(w, T));
-    for (const a of s.worlds) if (a.blight > 0.5) for (const b of s.worlds) {
-      if (a === b || b.nest || b.burning != null) continue;
-      if (dist(pos[a.id], pos[b.id]) < C.sporeRange) b.blight = Math.min(1, b.blight + C.spore * (b.owner >= 0 ? 0.5 : 1));
-    }
+    for (const r of s.rallies.slice()) if (r.muster <= t0) s.rallies.splice(s.rallies.indexOf(r), 1);
+    // 4. raids announced last turn land now
+    for (const r of s.raids.filter((x) => x.arrive <= s.t)) raidLand(s, r);
+    s.raids = s.raids.filter((x) => x.arrive > s.t);
+    // 5. Ships on beaten worlds burn the Blight off; a Settler claims a clean world; an empty beaten world is retaken
     for (const w of s.worlds) {
-      if (w.owner >= 0 && w.blight >= C.claimLoss) { log(s, 'lost', `${s.players[w.owner].name} loses ${w.name} to the Blight.`, { p: w.owner, w: w.id }); w.owner = -1; w.beaten = false; }
-      if (!w.nest && w.blight >= 1 && w.burning == null && w.stun <= 0) { w.nest = true; w.beaten = false; w.rights = null; log(s, 'nest', `${w.name} becomes a Nest.`, { w: w.id }); }
-      if (w.rights && w.rights.until <= T) w.rights = null;
+      if (w.owner >= 0 || w.nest) continue;
+      const here = s.players.filter((p) => at(p, w.key).ship + at(p, w.key).settler > 0);
+      if (w.beaten && w.blight > 0) {
+        if (!here.length) { w.beaten = false; continue; }
+        let burn = 0; for (const p of here) burn += (at(p, w.key).ship + at(p, w.key).settler) * C.burnShip * (p.up.lens ? 2 : 1);
+        w.blight = Math.max(0, w.blight - burn / (0.6 + 0.2 * w.depth));
+        if (w.blight <= 0) { w.beaten = false; log(s, 'burn', `${w.name} burns clean.`, { key: w.key }); }
+      }
+      if (w.blight <= 0) {
+        const rights = w.rights && w.rights.until > s.t ? w.rights.p : -1;
+        const cands = here.filter((p) => at(p, w.key).settler > 0 && (rights < 0 || rights === p.id)).sort((a, b) => (b.id === rights) - (a.id === rights) || at(b, w.key).ship - at(a, w.key).ship);
+        if (cands.length) claim(s, cands[0], w);
+      }
     }
-    const nests = s.worlds.filter((w) => w.nest);
-    s.hunger += nests.length * C.hungerPerNest;
-    // raids launch at close passes, at a home in reach (the nearest if two are)
-    for (const w of nests) {
-      if (--w.raidCd > 0) continue;
-      const rr = C.raidRange0 + C.raidRangeDepth * w.depth, cands = [];
-      for (const p of s.players) if (!p.fallen) { const d = dist(pos[w.id], homePos(p, T, s)); if (d < rr) cands.push({ p, d }); }
-      if (!cands.length) continue;
-      const pick = cands.sort((a, b) => a.d - b.d)[0];
-      const strength = Math.round(nestStrength(s, w) * C.raidFrac * (1 + s.hunger / 120)), t1 = T + Math.max(0.4, pick.d / C.raidSpeed);
-      s.missions.push({ id: s.nextId++, raid: true, owner: -1, from: w.id, victim: pick.p.id, strength, ships: {}, t0: T, t1, phase: 'out', fromPos: pos[w.id], to: homePos(pick.p, t1, s) });
-      w.raidCd = C.raidCooldown;
-      log(s, 'raidwarn', `Raiders leave ${w.name} for ${pick.p.name} (strength ${strength}, arriving in ${((x) => x === 1 ? '1 month' : x + ' months')(Math.max(1, Math.round((t1 - T) * 4) / 4))}).`, { p: pick.p.id, w: w.id });
-    }
-    // orbits sink; the Scourge's Hunger pulls harder, lit Ring segments ease it
-    for (const p of s.players) { p.a -= decayRate(s, p); p.integrity = Math.min(100, p.integrity + (p.fallen ? 0 : 4)); }
-    // joint strikes muster
-    for (const c of s.calls.slice()) if (T >= c.muster && !c.launched) muster(s, c);
-    // offers to people expire; the CPU that made one takes its goods back
-    for (const o of s.offers.slice()) if (T >= o.until) answerOffer(s, o.to, o.id, false);
-    if (s.month === 24) s.stats.leaderAt24 = leader(s);
-    // the draft: from month 2, every 3 months (in the tutorial the first row is set, and you pick first)
-    if (s.month % C.draftEvery === 1 && s.month < C.months) startDraft(s, s.tutorial && !s.stats.drafts ? { row: TUTORIAL_ROW, first: s.players.findIndex((p) => p.human) } : {});
-    // CPUs and standing orders
-    for (let k = 0; k < 4; k++) { const p = s.players[(s.month + k) % 4]; if (!p.human) cpuThink(s, p); else standing(s, p); } // turns rotate, so nobody always trades first
-    // shared loss
+    // 6. income
+    for (const p of s.players) p.light += income(s, p);
+    // 7. the Scourge grows, spreads, feeds and sends raids
+    scourge(s);
+    for (const w of s.worlds) { if (w.rights && w.rights.until <= s.t) w.rights = null; if (w.wound > 0 && w.nest) w.wound = Math.max(0, w.wound - 0.1); }
+    for (const p of s.players) { if (!p.fallen) p.st.minIntegrity = Math.min(p.st.minIntegrity, p.integrity); }
+    if (s.t === 20) s.stats.leaderAt20 = leader(s);
+    // 8. the end, or the next turn (with a draft every 2 turns)
     if (s.hunger >= C.hungerMax) end(s, 'hunger');
     else if (s.players.filter((p) => p.fallen).length >= 2) end(s, 'homes');
-    else if (s.players.some((p) => homeR(p) < C.horizonLoss)) end(s, 'horizon');
-    else if (s.month >= C.months) end(s, 'time');
+    else if (s.t >= C.turns) end(s, 'time');
+    if (!s.over && !C.noCards && s.t % 6 === 0) for (const p of s.players) if (p.perk === 'lore' && !p.fallen) { const c = drawCard(s); if (c) { p.hand.push(c); if (p.hand.length > handMax(p)) s.discard.push(p.hand.shift()); log(s, 'draft', `${p.name} draws an extra card.`, { p: p.id }); } }
+    if (!s.over && !C.noCards && s.t % C.draftEvery === 0) startDraft(s, s.tutorial && s.stats.drafts === 0 ? { row: TUTORIAL_ROW, first: s.players.findIndex((p) => p.human) } : {});
+    const rep = s.report; s.report = null;
+    return { ok: true, report: rep };
   }
-  function muster(s, c) {
-    s.calls.splice(s.calls.indexOf(c), 1);
-    const w = s.worlds[c.target], ids = Object.keys(c.commits).map(Number);
-    if (!w.nest) { for (const id of ids) uncommitTo(s, id, c); log(s, 'call', `The strike on ${w.name} is called off: it is no longer a Nest.`, { w: w.id }); return; }
-    // the table sees the total at the muster (never who brought what): a strike well short of the Nest stands down
-    const total = ids.reduce((a, id) => a + attackOf(s.players[id], c.commits[id]), 0), E = nestStrength(s, w);
-    if (total < C.musterMin * E) { for (const id of ids) uncommitTo(s, id, c); log(s, 'call', `The strike on ${w.name} stands down: ${Math.round(total)} mustered against a Nest of ${E}.`, { w: w.id }); return; }
-    const launched = [];
-    for (const id of ids) {
-      const p = s.players[id], ships = c.commits[id];
-      const r = distTo(s, p, c.target) <= range(p) && p.res.ice >= fuelFor(s, p, ships, c.target) ? launch(s, id, c.target, ships, { joint: c.id, fromCall: true, mined: c.mined[id] }) : { ok: false };
-      if (r.ok) launched.push(id); else { uncommitTo(s, id, c); log(s, 'call', `${p.name} can't reach ${w.name} at the muster (out of reach or short of fuel).`, { p: id }); }
+  function ringArrive(s, list) {
+    const amb = ambush(s);
+    let P = 0; for (const x of list) { const p = s.players[x.p]; P += x.ship * (shipAtk(p) + shipDef(p)) * hymn(s, p); }
+    const ok = P >= amb, f = amb > 0 ? lossFrac(P, amb) : 0;
+    if (amb > 0) log(s, 'ring', ok ? `Ring crews fight off a Furnace ambush (${Math.round(P)} against ${amb}).` : `A Furnace ambush throws the Ring crews back (${Math.round(P)} against ${amb}).`, { key: 'hz', won: ok });
+    // work goes in, the biggest crew first; a segment lights when its work is done, credited to whoever did most of it
+    const crews = list.map((x) => ({ x, p: s.players[x.p], n: x.ship - loseShips(s, x.ship, f) })).sort((a, b) => b.n - a.n);
+    for (const c of crews) {
+      if (!ok) { if (c.n) { add(c.p, c.x.from, 'ship', c.n); s.report.retreats.push({ p: c.p.id, from: 'hz', to: c.x.from, ship: c.n, settler: 0 }); } continue; }
+      let work = c.n * (c.p.fx.ringplans === nowT(s) ? 2 : 1);
+      c.p.st.ringShips += c.n; s.stats.ringShips += c.n;
+      s.report.ring.push({ p: c.p.id, ships: c.n, work });
+      while (work > 0 && s.segments < C.segments) {
+        const need = segCost(s.segments) - s.ring.prog, put = Math.min(need, work);
+        s.ring.prog += put; s.ring.by[c.p.id] = (s.ring.by[c.p.id] || 0) + put; work -= put;
+        if (s.ring.prog >= segCost(s.segments)) {
+          let best = c.p.id; for (const id in s.ring.by) if (s.ring.by[id] > s.ring.by[best]) best = +id;
+          const q = s.players[best];
+          s.segments++; q.segments++; s.segOwner.push(best); s.hunger = Math.max(0, s.hunger - C.hungerSegment);
+          s.ring = { prog: 0, by: {} };
+          log(s, 'ring', `${q.name} lights segment ${s.segments} of the Lantern Ring.`, { p: best, key: 'hz' });
+          if (s.segments >= C.segments) { end(s, 'ring'); return; }
+        }
+      }
     }
-    if (!launched.length) { log(s, 'call', `Nobody launches against ${w.name}.`); return; }
-    s.calls.push(c); c.commits = {}; c.launched = true; // stays listed until the battle, so arrivals can find it
-    log(s, 'call', `The strike on ${w.name} launches: ${launched.map((id) => s.players[id].name).join(', ')}.`, { w: w.id });
+  }
+  function raidLand(s, r) {
+    const p = s.players[r.pid], key = r.to, x = place(s, key);
+    if (p.fallen && isHome(key)) return;
+    if (!isHome(key) && x.owner !== p.id) return;
+    s.stats.raids++;
+    const D = defenceAt(s, p, key), R = r.strength, held = D >= R;
+    const n = at(p, key).ship, lost = loseShips(s, n, held ? lossFrac(D, R) * 0.6 : lossFrac(D, R)); add(p, key, 'ship', -lost);
+    if (held) { s.stats.raidsHeld++; log(s, 'raid', `${p.name} holds ${isHome(key) ? 'home' : x.name} against a raid (${Math.round(D)} against ${R}).${lost ? ` ${lost} Ship${lost > 1 ? 's' : ''} lost.` : ''}`, { p: p.id, key, won: true, from: r.from }); return; }
+    if (isHome(key)) {
+      const dmg = Math.round(C.raidDamage * clamp(1 - D / R, 0.4, 1)); p.integrity = Math.max(0, p.integrity - dmg);
+      const lostLight = Math.floor(p.light * C.raidLightLoss); p.light -= lostLight;
+      log(s, 'raid', `Raiders break through at ${p.name}'s home (${Math.round(D)} against ${R}): ${dmg}% damage, ${lostLight} light lost.`, { p: p.id, key, won: false, from: r.from });
+      if (p.integrity <= 0 && !p.fallen) { p.fallen = true; delete p.at[key]; log(s, 'fall', `${p.name}'s home falls to the Scourge.`, { p: p.id, key }); }
+    } else {
+      x.owner = -1; x.blight = 0.5; x.beaten = false; delete p.at[key];
+      log(s, 'raid', `Raiders overrun ${x.name} (${Math.round(D)} against ${R}). ${p.name} loses it to the Blight.`, { p: p.id, key, won: false, from: r.from });
+    }
+  }
+  function claim(s, p, w) {
+    add(p, w.key, 'settler', -1); w.owner = p.id; w.rights = null; w.beaten = false; w.blight = 0; p.st.claimsEver++; s.stats.claims++;
+    s.raids = s.raids.filter((r) => !(r.to === w.key && r.pid !== p.id));
+    log(s, 'claim', `${p.name} claims ${w.name} in ${RINGS.find((r) => r.key === w.ring).name} (+${w.depth}).`, { p: p.id, key: w.key });
+  }
+  function scourge(s) {
+    const nests = s.worlds.filter((w) => w.nest);
+    s.hunger += C.hungerPerNest * nests.length;
+    for (const w of s.worlds) {
+      if (w.nest || w.owner >= 0 || w.beaten || w.blight <= 0) continue;
+      w.blight += C.blightGrow * (1 + s.hunger / 100);
+      if (w.blight >= 1) { w.blight = 1; w.nest = true; w.wound = 0; w.raidCd = 2; s.stats.nestsBorn++; log(s, 'nest', `${w.name} becomes a Nest.`, { key: w.key }); }
+    }
+    // spores: each Nest seeds Blight on one clean, unclaimed world near it
+    for (const w of nests) {
+      const near = s.worlds.filter((x) => !x.nest && x.owner < 0 && !x.beaten && x.blight < 0.5 && distBetween(s, w.key, x.key) <= C.sporeRange && !s.players.some((p) => at(p, x.key).ship > 0));
+      if (near.length && s.R() < 0.5) { const x = near[Math.floor(s.R() * near.length)]; x.blight += C.spore; }
+    }
+    // raids: a Nest with a target in range announces a raid; it lands at the end of the next turn
+    for (const w of s.worlds) {
+      if (!w.nest) continue;
+      if (w.raidCd > 0) { w.raidCd--; continue; }
+      let best = null;
+      for (const p of s.players) for (const k of planetsOf(s, p)) {
+        const d = distBetween(s, w.key, k, s.t + 1); if (d > C.raidRange) continue;
+        if (s.raids.some((r) => r.to === k)) continue;
+        const v = (isHome(k) ? 2 : 1) / (1 + d);
+        if (!best || v > best.v) best = { p, k, v };
+      }
+      if (!best) continue;
+      const strength = Math.round(nestStrength(s, w) * C.raidFrac * (0.85 + 0.3 * s.R()));
+      s.raids.push({ id: s.nextId++, from: w.key, to: best.k, pid: best.p.id, strength, arrive: s.t + 1 });
+      w.raidCd = C.raidCd[0] + Math.floor(s.R() * (C.raidCd[1] - C.raidCd[0] + 1));
+      log(s, 'raidwarn', `Raiders gather at ${w.name}: strength ${strength}, aimed at ${placeName(s, best.k)}. They land at the end of next turn.`, { p: best.p.id, key: best.k, from: w.key });
+    }
   }
   function end(s, why) {
     if (s.over) return;
     const won = why === 'ring';
-    s.over = { won, why, month: s.month };
+    s.over = { won, why, t: s.t };
     const sc = s.players.map((p) => ({ id: p.id, ...score(s, p) }));
     s.over.scores = sc;
     s.over.winner = won ? sc.slice().sort((a, b) => b.total - a.total)[0].id : -1;
-    log(s, 'end', won ? `The last segment lights. The Lantern Ring closes around the Horizon, and the Scourge burns away. ${s.players[s.over.winner].name} holds the most of the system.` : { hunger: 'The Scourge\'s Hunger fills. The dark swallows the system, and nobody wins.', homes: 'Two homes have fallen. The others cannot hold alone, and nobody wins.', horizon: 'A home sinks past the Furnace into the dark. Nobody wins.', time: 'The third year ends with the Ring unfinished. The dark closes, and nobody wins.' }[why]);
+    log(s, 'end', won ? `The last segment lights. The Lantern Ring closes around the Horizon, and the Scourge burns away. ${s.players[s.over.winner].name} holds the most of the system.` : { hunger: "The Scourge's Hunger fills. The dark swallows the system, and nobody wins.", homes: 'Two homes have fallen. The others cannot hold alone, and nobody wins.', time: 'The last turn ends with the Ring unfinished. The dark closes, and nobody wins.' }[why]);
   }
 
-  /* ---------- forecasts (for the calendar and for CPUs) ---------- */
-  function nextDraft(s) { if (C.noCards) return null; let m = s.month + 1; while (m % C.draftEvery !== 1) m++; return m < C.months ? m : null; }
-  function forecast(s, p, months = 4) {
-    const out = [];
-    for (const m of s.missions) if (m.raid && m.victim === p.id) out.push({ kind: 'raid', t: m.t1, strength: m.strength, from: m.from, certain: true });
-    for (const w of s.worlds) if (w.nest) {
-      const rr = C.raidRange0 + C.raidRangeDepth * w.depth;
-      for (let k = Math.max(1, w.raidCd); k <= months; k++) {
-        const t = s.month + k, d = dist(worldPos(w, t), homePos(p, t, s));
-        if (d < rr) { out.push({ kind: 'raid', t: t + d / C.raidSpeed, strength: Math.round(nestStrength(s, w) * C.raidFrac * (1 + (s.hunger + k * 4) / 120)), from: w.id, certain: false }); break; }
+  /* ---------- CPU players: they plan with the same calls a person makes ---------- */
+  // ships a planet should keep against the raid aimed at it now, or the one a nearby Nest could send next
+  function guardNeed(s, p, key) {
+    const r = s.raids.find((x) => x.to === key && x.pid === p.id);
+    const per = shipDef(p) * (fxOn(s, p, 'shield') ? 2 : 1), guns = isHome(key) ? C.homeGuns : C.worldGuns;
+    if (r) return Math.max(0, Math.ceil((r.strength * 1.15 - guns) / per));
+    let th = 0; for (const w of s.worlds) if (w.nest && distBetween(s, w.key, key, s.t + 2) <= C.raidRange + 2) th = Math.max(th, nestStrength(s, w) * C.raidFrac * 0.8);
+    return Math.max(isHome(key) ? 1 : 0, Math.ceil((th - guns) / per));
+  }
+  function cpuPlan(s, p) {
+    cpuCards(s, p, 0);
+    const R = reachOf(s, p), atk = shipAtk(p) * hymn(s, p);
+    const spare = (key) => Math.max(0, free(p, key).ship - (planetsOf(s, p).includes(key) ? guardNeed(s, p, key) : 0));
+    const placesWithShips = () => Object.keys(p.at).filter((k) => free(p, k).ship > 0 || free(p, k).settler > 0);
+    // a target a Settler could claim: clean, unclaimed, not promised to someone else, and not already being claimed by us
+    const claimable = (w) => !w.nest && w.owner < 0 && (!w.rights || w.rights.p === p.id || w.rights.until <= s.t) && (w.blight <= 0 || (w.beaten && s.players.some((q) => at(q, w.key).ship > 0)));
+    const settlerBound = (w) => at(p, w.key).settler > 0 || p.orders.some((o) => o.to === w.key && o.settler > 0);
+    // 1. defend: move spare ships to planets under a raid that can't hold
+    for (const r of s.raids.filter((x) => x.pid === p.id)) {
+      let need = guardNeed(s, p, r.to) - at(p, r.to).ship - p.orders.filter((o) => o.to === r.to).reduce((a, o) => a + o.ship, 0);
+      for (const k of placesWithShips()) { if (need <= 0) break; if (k === r.to || moveBlock(s, p, k, r.to)) continue; const n = Math.min(need, spare(k)); if (n > 0 && order(s, p.id, k, r.to, { ship: n }).ok) need -= n; }
+      while (need > 0 && p.light >= shipCost(s, p) && playBasic(s, p.id, 'build', r.to).ok) need--;
+    }
+    // 2. Settlers to clean worlds we may claim
+    for (const k of placesWithShips()) {
+      let n = free(p, k).settler;
+      while (n > 0) {
+        const t = s.worlds.filter((w) => claimable(w) && !settlerBound(w) && !moveBlock(s, p, k, w.key)).sort((a, b) => b.depth - a.depth)[0];
+        if (!t) break; order(s, p.id, k, t.key, { settler: 1 }); n--;
       }
     }
-    for (const c of s.calls) if (!c.launched) out.push({ kind: 'muster', t: c.muster, call: c.id, target: c.target });
-    const nd = nextDraft(s); if (nd != null && nd - s.t <= months) out.push({ kind: 'draft', t: nd });
-    return out.sort((a, b) => a.t - b.t);
-  }
-  const threatWithin = (s, p, months) => forecast(s, p, months).filter((e) => e.kind === 'raid' && e.t <= s.t + months).reduce((a, e) => Math.max(a, e.strength), 0);
-
-  /* ---------- standing orders for a person ---------- */
-  function standing(s, p) {
-    if (p.tech.autoGuard != null) {
-      const th = threatWithin(s, p, 1.2);
-      if (th > homeDefence(p, s)) { while (homeDefence(p, s) < th && p.mine > 0) { p.mine--; p.autoMoved++; } }
-      else if (p.autoMoved > 0 && !threatWithin(s, p, 1.5)) { p.mine = Math.min(p.ships.ship, p.mine + p.autoMoved); p.autoMoved = 0; }
+    // 3. spend light: a Settler when there is something to claim and none spare; Ships with the rest
+    const wantSettler = s.worlds.some((w) => claimable(w) && !settlerBound(w) && planetsOf(s, p).some((k) => !moveBlock(s, p, k, w.key)));
+    if (wantSettler && ownedSettlers(p) - p.orders.reduce((a, o) => a + o.settler, 0) <= 0) {
+      if (p.light >= settlerCost(s, p)) {
+        const t = s.worlds.filter((w) => claimable(w) && !settlerBound(w)).map((w) => ({ w, k: planetsOf(s, p).find((k) => !moveBlock(s, p, k, w.key)) })).filter((x) => x.k).sort((a, b) => b.w.depth - a.w.depth)[0];
+        if (t && playBasic(s, p.id, 'settle', t.k).ok) order(s, p.id, t.k, t.w.key, { settler: 1 });
+      }
+    } else {
+      let guard = 0; while (guard++ < 12 && p.light >= shipCost(s, p) + (wantSettler ? settlerCost(s, p) : 0)) { const k = cpuBuildAt(s, p); if (!playBasic(s, p.id, 'build', k).ok) break; }
     }
-    if (p.tech.autoMine != null) { let n = 0; while (n++ < 3) { const c = shipCost(s, p, 'ship'); if (RES.every((r) => p.res[r] - (c[r] || 0) >= 25) && buy(s, p.id, 'ship', 'mine').ok) continue; break; } }
-  }
-
-  /* ---------- CPU ---------- */
-  const TECH_ORDER = ['engines', 'ring', 'plating', 'mining', 'lenses', 'yard', 'wings', 'engines2', 'thrusters', 'forge3'];
-  // CPUs split what they hold into budgets (economy, fleet, technology, the Ring), so no part of the empire starves the rest
-  function budgets(s, p) {
-    const m = s.month, b = m < 8 ? { eco: 0.42, mil: 0.33, tech: 0.25, ring: 0 } : m < 22 ? { eco: 0.27, mil: 0.36, tech: 0.17, ring: 0.2 } : { eco: 0.1, mil: 0.4, tech: 0.15, ring: 0.35 };
-    if (p.tech.ring == null) { b.tech += b.ring; b.ring = 0; } // until it can build segments, the Ring's share saves for Ring geometry
-    return b;
-  }
-  // how many Ships must stay on guard to meet a defence target
-  const guardsFor = (s, p, D) => Math.max(0, Math.ceil((D - C.homeGuns) / guardDef(s, p)));
-  // Ships that can leave home without opening the guard
-  const spare = (p, need) => Math.max(0, p.ships.ship - need);
-  function cpuThink(s, p) {
-    if (s.over) return;
-    cpuCards(s, p);
-    const garrison = Math.max(threatWithin(s, p, 3) * 1.1, C.homeGuns + s.month * 0.6);
-    // 1. jobs: enough on guard for the coming raid, everyone else mining; build Ships if the guard is short
-    const need = guardsFor(s, p, garrison);
-    for (let n = 0; p.ships.ship < need && n < 6; n++) { if (buy(s, p.id, 'ship').ok) continue; const d = deficit(p, shipCost(s, p, 'ship')); if (d) cpuTrade(s, p, d); break; }
-    p.mine = Math.max(0, p.ships.ship - need);
-    // 2. answer joint calls
-    for (const c of s.calls) if (c.caller !== p.id && !c.commits[p.id] && !c.launched && s.month < c.muster && !c.said[p.id]) cpuCommit(s, p, c, need);
-    // 3. strikes and claims
-    const targets = cpuTargets(s, p, need);
-    for (const g of targets) if (g.go) launch(s, p.id, g.w.id, g.ships);
-    const plan = targets.find((g) => !g.go);
-    // 4. shopping by budget
-    const B = budgets(s, p), goal = Math.min(40, 4 + Math.floor(s.month * 1.1));
-    const lists = {
-      mil: [...(plan ? plan.need : []), ...(p.ships.settler < 1 && s.month > 1 ? ['settler'] : []), 'ship', 'ship', 'ship', 'ship'],
-      eco: owned(s, p, 'ship') < goal ? ['ship', 'ship', 'ship'] : [],
-      tech: [], ring: [],
-    };
-    const tech = TECH_ORDER.find((id) => p.tech[id] == null && (!TECH[id].req || p.tech[TECH[id].req] != null) && !(id === 'ring' && s.month < 8) && !(id === 'yard' && s.month < 5));
-    if (tech) lists.tech.push({ tech });
-    if (cpuRingWant(s, p)) lists.ring.push({ ring: true });
-    if (!lists.eco.length) B.mil += B.eco;
-    // wallets: each month's income is split between the budgets and saved, so a dear item can be saved for
-    let traded = 0;
-    const v = values(s), worth = (o) => RES.reduce((a, r) => a + (o[r] || 0) * v[r], 0), total = worth(p.res);
-    const W = p.wallet || (p.wallet = { eco: total * 0.45, mil: total * 0.35, tech: total * 0.2, ring: 0 }), inc = worth(rates(s, p));
-    for (const b in W) W[b] += inc * B[b];
-    const sum = W.eco + W.mil + W.tech + W.ring; if (sum > total) for (const b in W) W[b] *= total / sum;
-    for (const b of ['ring', 'tech', 'mil', 'eco']) {
-      for (const x of lists[b]) {
-        const cost = x.tech ? techCost(s, p, x.tech) : x.ring ? segmentCost(s, p) : shipCost(s, p, x), cw = worth(cost);
-        if (cw > W[b] + 1e-9) break;
-        if (afford(p, cost)) {
-          const r = x.tech ? buyTech(s, p.id, x.tech) : x.ring ? cpuRingRun(s, p, need) : buy(s, p.id, x, 'mine');
-          if (r.ok) { W[b] -= cw; continue; }
-          if (x.ring) break;
+    // 4. strikes on blighted worlds in reach: the best value we can win
+    for (let tries = 0; tries < 4; tries++) {
+      let best = null;
+      for (const k of placesWithShips()) {
+        const sp = spare(k); if (!sp) continue;
+        for (const w of s.worlds) {
+          if (w.nest || w.owner >= 0 || w.blight <= 0 || w.beaten || moveBlock(s, p, k, w.key)) continue;
+          if (p.orders.some((o) => o.to === w.key)) continue;
+          if (w.rights && w.rights.p !== p.id && w.rights.until > s.t) continue;
+          const E = hostile(s, w), need = Math.ceil((E * 1.3) / atk) + 1;
+          if (need > sp) continue;
+          const v = (w.depth + 1) / (need + 2);
+          if (!best || v > best.v) best = { k, w, n: Math.min(sp, need + (w.depth > 2 ? 1 : 0)), v };
         }
-        const d = deficit(p, cost);
-        if (d && traded < 2) { cpuTrade(s, p, d); traded++; }
-        break;
       }
+      if (!best) break;
+      order(s, p.id, best.k, best.w.key, { ship: best.n });
     }
-    // 5. call joint strikes on Nests that threaten or pay
-    cpuCalls(s, p, need);
-    // 6. lift the orbit when it gets deep
-    if (homeR(p) < 10 && p.res.ice > boostCost(p) + 30) boost(s, p.id);
-    cpuCards(s, p);
-  }
-  function cpuTargets(s, p, need) {
-    let sp = spare(p, need), settlers = p.ships.settler;
-    const res = [], busy = new Set(s.missions.filter((m) => m.owner === p.id && !m.raid).map((m) => m.target)), per = shipAtk(p);
-    for (const w of s.worlds) {
-      if (w.owner >= 0 || busy.has(w.id) || (w.rights && w.rights.p !== p.id && w.rights.until > s.t) || s.calls.some((c) => c.target === w.id)) continue;
-      if (w.burning != null && w.burning !== p.id) continue;
-      const d = distTo(s, p, w.id); if (d > range(p) + 3) continue;
-      const E = hostile(s, w), needA = E * 1.25;
-      if (w.nest && sp * per < needA) continue; // Nests that need help are called, not attempted
-      const value = w.depth * 3 + Object.values(YIELD[w.type]).reduce((a, b) => a + b, 0) * C.depthMult(w.depth) - d * 0.15 - E * 0.05;
-      res.push({ w, d, E, needA, value });
+    // 5. joint strikes: fill the gap on called ones in reach (all of it on the last turn); call one when the table can win it
+    for (const r of s.rallies) {
+      if (r.muster < s.t) continue;
+      const w = place(s, r.key), E = hostile(s, w);
+      let there = 0; for (const q of s.players) there += at(q, r.key).ship * shipAtk(q);
+      there += p.orders.filter((o) => o.to === r.key).reduce((a, o) => a + o.ship, 0) * atk;
+      const last = r.muster === s.t, gap = E * 1.25 - there;
+      if (gap <= 0) continue;
+      const mineIn = placesWithShips().filter((k) => !moveBlock(s, p, k, r.key)).reduce((a, k) => a + spare(k), 0);
+      if (last && mineIn * atk + there < E * 0.85) continue; // can't be filled: don't send Ships just to bring them home
+      let need = Math.ceil(gap / atk / (last ? 1 : r.by === p.id ? 1.5 : 2));
+      for (const k of placesWithShips()) { if (need <= 0) break; if (moveBlock(s, p, k, r.key)) continue; const n = Math.min(need, spare(k)); if (n > 0 && order(s, p.id, k, r.key, { ship: n }).ok) need -= n; }
     }
-    res.sort((a, b) => b.value - a.value);
-    const out = [];
-    for (const g of res.slice(0, 2)) {
-      const crew = g.E > 0 ? Math.max(3, Math.ceil(g.needA / per)) : g.w.blight > 0 ? 3 : 0;
-      const ships = {}, needList = [];
-      if (crew) { if (sp >= crew) ships.ship = crew; else needList.push('ship', 'ship'); }
-      if (settlers >= 1) ships.settler = 1; else needList.push('settler');
-      const inReach = g.d <= range(p), fuel = fuelFor(s, p, ships, g.w.id);
-      const go = !needList.length && inReach && p.res.ice >= fuel;
-      if (go) { sp -= ships.ship || 0; settlers -= ships.settler || 0; }
-      out.push({ ...g, ships, need: needList, go });
-      if (!go) break;
+    if (!s.rallies.some((r) => r.by === p.id) && s.t >= 4) {
+      // the attack the whole table could bring within reach of a Nest now
+      const potential = (key) => s.players.filter((q) => !q.fallen).reduce((a, q) => a + Object.keys(q.at).filter((k) => distBetween(s, k, key) <= reachOf(s, q)).reduce((b, k) => b + Math.max(0, at(q, k).ship - (planetsOf(s, q).includes(k) ? guardNeed(s, q, k) : 0)), 0) * shipAtk(q), 0);
+      const t = cardTargets(s, p, 'rally').map((k) => place(s, k)).filter((w) => !s.rallies.some((r) => r.key === w.key) && potential(w.key) >= hostile(s, w) * 1.1).sort((a, b) => b.depth - a.depth || hostile(s, a) - hostile(s, b))[0];
+      if (t) playBasic(s, p.id, 'rally', t.key);
     }
-    return out;
-  }
-  // what the rest of the table could plausibly bring to a strike, judged from what anyone can see: fleets and reach
-  function expectedHelp(s, p, wid, t) { let x = 0; for (const q of s.players) if (q !== p && !q.fallen && distTo(s, q, wid, t) <= range(q) - 1) x += totalAttack(s, q) * 0.45 * (0.6 + q.coop * 0.5); return x; }
-  function cpuCommit(s, p, c, need) {
-    const w = s.worlds[c.target], E = nestStrength(s, w);
-    if (distTo(s, p, c.target, c.muster) > range(p) - 1) { c.said[p.id] = 'out of reach'; return; }
-    const threat = forecast(s, p, 6).some((e) => e.kind === 'raid' && e.from === w.id) ? 0.35 : 0;
-    const urgency = (s.hunger / C.hungerMax) * 0.6 + threat + 0.15;
-    const share = clamp(p.coop * (0.9 + urgency), 0.5, 1);
-    const ships = { ship: Math.round(spare(p, Math.round(need * 0.8)) * share) };
-    const myA = attackOf(p, ships);
-    if (myA + expectedHelp(s, p, c.target, c.muster) < E * 0.85 && urgency < 0.7) { c.said[p.id] = 'too strong for us'; return; }
-    if (myA > E * 0.35 && p.ships.settler) ships.settler = 1; // a CPU that could be the biggest contributor brings a Settler to finish the job
-    if (!count(ships) || myA <= 0) { c.said[p.id] = 'nothing to spare'; return; }
-    if (p.res.ice < fuelFor(s, p, ships, c.target, c.muster) + 4) { c.said[p.id] = 'short of fuel'; return; }
-    commit(s, p.id, c.id, ships);
-  }
-  function cpuCalls(s, p, need) {
-    if (s.tutorial && s.month < 7) return;
-    if (s.calls.filter((c) => c.caller === p.id).length || s.calls.filter((c) => !c.launched).length >= 2) return;
-    const sp = spare(p, need), myA = Math.floor(sp * 0.85) * shipAtk(p);
-    const tMuster = Math.ceil(s.t + 1.5);
-    let best = null;
-    for (const w of s.worlds) {
-      if (!w.nest || s.calls.some((c) => c.target === w.id)) continue;
-      if (distTo(s, p, w.id, tMuster) > range(p) - 2) continue;
-      const E = nestStrength(s, w); if (myA < E * 0.25 || myA + expectedHelp(s, p, w.id, tMuster) < E * 0.95) continue;
-      const threat = forecast(s, p, 6).some((e) => e.kind === 'raid' && e.from === w.id) ? 6 : 0;
-      const v = w.depth * 2 + threat + (w.ring === 'furnace' && s.month > 16 ? 8 : 0) - (2 * E) / Math.max(myA, 1);
-      if (!best || v > best.v) best = { w, v };
+    // 6. the Ring: crews from anywhere in reach of the Horizon, big enough to beat the ambush
+    if (s.t >= 5) {
+      const amb = ambush(s), per = (shipAtk(p) + shipDef(p)) * hymn(s, p);
+      const srcs = placesWithShips().filter((k) => !moveBlock(s, p, k, 'hz')).map((k) => ({ k, n: spare(k) })).filter((x) => x.n > 0);
+      const total = srcs.reduce((a, x) => a + x.n, 0), needAmb = Math.ceil((amb * 1.25) / per);
+      if (total >= Math.max(3, needAmb)) for (const x of srcs) order(s, p.id, x.k, 'hz', { ship: x.n });
     }
-    if (best) {
-      const r = callJoint(s, p.id, best.w.id);
-      if (r.ok) { const ships = { ship: Math.floor(sp * 0.85) }; if (p.ships.settler) ships.settler = 1; if (count(ships)) commit(s, p.id, r.call.id, ships); }
+    // 7. staging: spare Ships move toward the Horizon, onto our deepest planet or a beaten world in reach
+    for (const k of placesWithShips()) {
+      const sp = spare(k); if (sp < 2) continue;
+      const here = k === 'hz' ? 0 : Math.hypot(...posOf(s, k));
+      const next = Object.keys(p.at).filter((x) => !hostile(s, place(s, x))).concat(planetsOf(s, p)).filter((x) => x !== k && !moveBlock(s, p, k, x) && Math.hypot(...posOf(s, x)) < here - 2).sort((a, b) => Math.hypot(...posOf(s, a)) - Math.hypot(...posOf(s, b)))[0];
+      if (next && s.t >= 4) order(s, p.id, k, next, { ship: Math.floor(sp * 0.7) });
     }
+    cpuCards(s, p, 1);
   }
-  function cpuRingWant(s, p) {
-    if (p.tech.ring == null || s.month < 10) return false;
-    const left = C.segments - s.segments - s.missions.filter((m) => m.segment).length;
-    if (left <= 0) return false;
-    const mine = p.segments + s.missions.filter((m) => m.owner === p.id && m.segment).length;
-    const late = s.month >= 26, fair = Math.ceil((C.segments * (0.15 + 0.25 * p.coop)) + (late ? 2 : 0));
-    return mine < fair || late;
+  function cpuBuildAt(s, p) {
+    const r = s.raids.find((x) => x.pid === p.id && defenceAt(s, p, x.to) < x.strength); if (r) return r.to;
+    // build where the work is: the planet we hold nearest the Horizon once there is one
+    const ps = planetsOf(s, p).sort((a, b) => Math.hypot(...posOf(s, a)) - Math.hypot(...posOf(s, b)));
+    return s.t >= 6 && ps.length ? ps[0] : (p.fallen ? ps[0] : p.key);
   }
-  // a crew big enough for the Furnace ambush, from the Ships that can leave
-  function cpuRingRun(s, p, need) {
-    const amb = ambush(s), per = shipAtk(p) + shipDef(p), sp = spare(p, Math.round(need * 0.7));
-    const crew = Math.max(C.ringCrew, Math.ceil((amb * 1.2) / per));
-    if (crew > sp && !(s.month >= 33 && sp >= C.ringCrew)) return { ok: false };
-    return ringRun(s, p.id, Math.min(sp, crew));
-  }
-  function cpuTrade(s, p, need) {
-    const v = values(s);
-    for (const r in need) {
-      const amt = Math.ceil(need[r] * 1.5 + 6);
-      const payWith = bestPayment(s, p, r);
-      if (!payWith) continue;
-      const give = Math.ceil((amt * v[r] * (1 + C.dealMargin + (leader(s) === p.id ? C.leaderPremium : 0) + 0.02)) / v[payWith]);
-      if (p.res[payWith] - give < reserveOf(s, p, payWith) * 0.5) continue;
-      // ask whoever has the most to spare first (usually the faction rich in it), then the next; the Exchange if nobody will
-      const asks = s.players.filter((q) => q !== p && !q.fallen && !(q.human && s.offers.some((o) => o.from === p.id)) && q.res[r] - reserveOf(s, q, r) - amt > 0).sort((a, b) => b.res[r] - a.res[r]);
-      let r1 = { ok: false };
-      for (const q of asks) { r1 = propose(s, p.id, q.id, payWith, give, r, amt); if (r1.ok) break; }
-      if (!r1.ok) exchange(s, p.id, payWith, Math.min(give, Math.floor(p.res[payWith] - reserveOf(s, p, payWith))), r);
-    }
-  }
-  function bestPayment(s, p, not) { let best = null, bv = 0; const v = values(s); for (const r of RES) { if (r === not) continue; const x = (p.res[r] - reserveOf(s, p, r) * 1.5) * v[r]; if (x > bv) { bv = x; best = r; } } return best; }
-  // how much a CPU wants a card in the draft, from what it can see now
   function cpuCardValue(s, p, id) {
-    const D = homeDefence(p, s), th = threatWithin(s, p, 4), inReach = (pred) => s.worlds.some((w) => pred(w) && distTo(s, p, w.id) <= range(p));
     switch (id) {
       case 'shipwrights': return 8;
-      case 'charter': return p.ships.settler ? 4 : 7;
-      case 'hymn': return 4 + (s.calls.length ? 2 : 0);
-      case 'tailwind': return 3;
-      case 'seam': return 2 + p.mine * 0.6;
+      case 'charter': return ownedSettlers(p) ? 4 : 7;
+      case 'hymn': return 4 + (s.rallies.length ? 2 : 0);
+      case 'tailwind': return 2;
       case 'windfall': return 7;
-      case 'relics': return p.rich === 'shards' ? 4 : 7;
-      case 'market': return 3;
-      case 'tribute': return 6;
-      case 'shield': return 2 + (th > D ? 5 : 0);
-      case 'beacon': return 2 + (th > D ? 4 : 0);
-      case 'slingshot': return homeR(p) < 15 ? 7 : 2;
-      case 'flare': return inReach((w) => !w.nest && w.owner < 0 && w.blight > 0.2) ? 6 : 2;
-      case 'sappers': return s.calls.length ? 6 : 3;
+      case 'tribute': return 5;
+      case 'seam': return 3 + planetsOf(s, p).length * 0.8;
+      case 'shield': return 2 + (s.raids.some((r) => r.pid === p.id) ? 4 : 0);
+      case 'beacon': return 2 + (s.raids.some((r) => r.pid === p.id && r.strength > defenceAt(s, p, r.to)) ? 5 : 0);
+      case 'flare': return 5;
+      case 'sappers': return s.rallies.length ? 6 : 3;
       case 'eclipse': return 3 + s.hunger / 20;
-      case 'blueprints': return 7;
-      case 'ringplans': return p.tech.ring != null ? 6 : 3;
+      case 'ringplans': return s.t > 8 ? 5 : 2;
+      default: return CARDS[id] && CARDS[id].up ? (p.up[id] ? 0 : 7) : 1;
     }
-    return 1;
   }
   function cpuPick(s, p, row) { let best = 0, bv = -1; row.forEach((id, i) => { const v = cpuCardValue(s, p, id) + s.R() * 2; if (v > bv) { bv = v; best = i; } }); return best; }
-  // when a CPU plays what it holds: gains at once; the rest when the moment comes
-  function cpuCards(s, p) {
+  function cpuCards(s, p, late) {
     for (let i = p.hand.length - 1; i >= 0; i--) {
-      const id = p.hand[i], D = homeDefence(p, s);
-      let play = false, target;
+      const id = p.hand[i]; let play = false, target;
       switch (id) {
-        case 'shipwrights': case 'charter': case 'windfall': case 'relics': case 'tribute': case 'blueprints': case 'hymn': case 'market': play = true; break;
-        case 'tailwind': play = s.month > 3; break;
-        case 'seam': play = p.mine >= 3; break;
-        case 'shield': play = threatWithin(s, p, 1.5) > D; break;
-        case 'beacon': play = s.missions.some((m) => m.raid && m.victim === p.id && m.strength > D); break;
-        case 'slingshot': play = homeR(p) < 15; break;
-        case 'eclipse': play = s.hunger > 50; break;
-        case 'ringplans': play = p.tech.ring != null; break;
-        case 'flare': { const t = cardTargets(s, p, id).map((k) => s.worlds[k]).sort((a, b) => b.depth - a.depth || b.blight - a.blight)[0]; if (t && t.blight > 0.2) { play = true; target = t.id; } break; }
-        case 'sappers': { const t = cardTargets(s, p, id).find((k) => s.calls.some((c) => c.target === k)); if (t != null) { play = true; target = t; } break; }
+        case 'shipwrights': case 'windfall': case 'tribute': case 'seam': case 'plating': case 'engines': case 'lens': case 'drydock': play = !late; break;
+        case 'charter': play = !late; target = cpuBuildAt(s, p); break;
+        case 'hymn': play = late && (p.orders.some((o) => o.to !== 'hz' && hostile(s, place(s, o.to)) > 0) || s.rallies.some((r) => r.muster === s.t && at(p, r.key).ship > 0)); break;
+        case 'tailwind': play = !late && s.t > 3 && s.R() < 0.3; break;
+        case 'shield': play = s.raids.some((r) => r.pid === p.id && defenceAt(s, p, r.to) < r.strength * 1.1); break;
+        case 'beacon': play = s.raids.some((r) => r.pid === p.id && defenceAt(s, p, r.to) < r.strength); break;
+        case 'eclipse': play = s.hunger > 45; break;
+        case 'ringplans': play = late && p.orders.some((o) => o.to === 'hz'); break;
+        case 'flare': { const t = (cardTargets(s, p, id) || []).map((k) => place(s, k)).sort((a, b) => b.depth - a.depth || b.blight - a.blight)[0]; if (t && t.blight > 0.15 && !late) { play = true; target = t.key; } break; }
+        case 'sappers': { const t = (cardTargets(s, p, id) || []).find((k) => s.rallies.some((r) => r.key === k)); if (t != null) { play = true; target = t; } break; }
       }
-      if (play && canPlay(s, p, id).ok) playCard(s, p.id, i, target);
+      if (play && canPlay(s, p, id, target).ok) playCard(s, p.id, i, target);
     }
   }
 
-  const api = { C, RES, VALUE, RINGS, FACTIONS, SHIPS, KINDS, TECH, TIER, DOCTRINES, CARDS, YIELD, SEGMENT, period, rng, create, step, buy, buyTech, boost, boostCost, launch, ringRun, segmentCost, ambush, callJoint, commit, uncommit, exchange, exchangeQuote, propose, judge, answerOffer, setJobs, guards, rates, mineMult, shipCost, techCost, owned, attackOf, shipAtk, shipDef, homeDefence, totalAttack, nestStrength, hostile, values, score, leader, doctrineMet, worldPos, homePos, homeR, targetPos, distTo, range, speed, fuelFor, window, forecast, threatWithin, nextDraft, tierOf, describe, count, afford, lightFactor, decayRate, fxOn,
-    startDraft, draftPick, draftWaiting, playCard, canPlay, cardTargets, cheapestTech, ringPoints };
+  const api = { C, RINGS, FACTIONS, DOCTRINES, CARDS, BASICS, KINDS, TUTORIAL_ROW, period, rng, create, place, isHome, posOf, distBetween, reachOf, placeName, planetsOf, held, at, free, ownedShips, ownedSettlers,
+    shipAtk, shipDef, shipCost, settlerCost, income, defenceAt, nestStrength, hostile, ambush, segCost, ringPoints, score, leader, doctrineMet, moveBlock, order, cancelOrder, preview,
+    cardTargets, canPlay, playBasic, playCard, startDraft, draftWaiting, draftPick, nextDraft, handMax, endTurn, fxOn, guardNeed };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.INWARD_SIM = api;
 })(typeof window !== 'undefined' ? window : globalThis);

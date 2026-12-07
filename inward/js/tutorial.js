@@ -1,137 +1,183 @@
 /* Inward prototype: tutorial.js
-   A guided first match. It introduces one rule at a time with a coach card, points at the part of the screen it means,
-   and gives a small task for each step; the step completes when the task is done (or you skip it). After the scripted
-   steps it stays on in the background and explains things the first time they happen: a joint strike, a raid, an offer.
-   It only reads the match and calls the same game functions the buttons do (IW.game). */
+   Runs by itself the first time you play (and again from the start screen). A coach card introduces one rule at a time,
+   a pulsing ring points at the planet or card it means, and a moving dot shows each drag: from a card to a planet, or
+   from planet to planet. Most steps have a small task and finish when it is done. After the lessons it stays on and
+   explains things the first time they happen: a raid aimed at you, a rival's joint strike, a new Nest.
+   It only reads the match and uses the same calls the board does (IW.game). */
 (function () {
   'use strict';
   const IW = window.INWARD;
   const $ = (id) => document.getElementById(id);
-  const RN = { ice: 'ice', ore: 'ore', light: 'light', shards: 'relic shards' };
+  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   let G = null, T = null, lastCoach = '';
-
   const phone = () => innerWidth <= 700;
-  // the easiest blighted world in reach right now: the strike lesson's target
+  const ctx = () => { const s = G.A.s, me = G.A.me; return { s, me, p: s.players[me], S: G.SIM, base: T.base, W: T.W }; };
+  const val = (x, c) => (typeof x === 'function' ? x(c) : x);
+  const wname = (c) => (c.W ? c.s.worlds[+c.W.slice(1)].name : 'a blighted world');
+
+  // the easiest blighted world in reach of your home: the first strike's target
   function pickTarget(c) {
-    const S = G.SIM, s = c.s, p = c.p;
-    const ws = s.worlds.filter((w) => !w.nest && w.owner < 0 && w.blight > 0 && (w.burning == null || w.burning === c.me) && S.distTo(s, p, w.id) <= S.range(p) - 0.5 && (!w.rights || w.rights.p === c.me));
-    ws.sort((a, b) => S.hostile(s, a) - S.hostile(s, b));
-    return ws.length ? ws[0].id : null;
+    const S = c.S, s = c.s, p = c.p, r = S.reachOf(s, p);
+    const ws = s.worlds.filter((w) => !w.nest && w.owner < 0 && w.blight > 0 && S.distBetween(s, p.key, w.key) <= r - 0.5 && S.distBetween(s, p.key, w.key, s.t + 1) <= r - 0.5);
+    ws.sort((a, b) => S.hostile(s, a) - S.hostile(s, b) || S.distBetween(s, p.key, a.key) - S.distBetween(s, p.key, b.key));
+    return ws.length ? ws[0].key : null;
   }
+  const nearestNest = (c) => { const ws = c.s.worlds.filter((w) => w.nest).sort((a, b) => c.S.distBetween(c.s, c.p.key, a.key) - c.S.distBetween(c.s, c.p.key, b.key)); return ws.length ? ws[0].key : null; };
+  const ordersTo = (c, key, k) => c.p.orders.filter((o) => o.to === key).reduce((a, o) => a + o[k], 0);
 
   function steps() {
-    const S = G.SIM;
     return [
-      { id: 'welcome', title: 'Welcome to Inward', body: (c) => `<p>Four homes, yours and three played by the computer, sit at the Edge of a solar system. At its heart is a black hole, and the <b>Scourge</b> is spreading out of it, world by world.</p><p>You win <b>together</b> by building the Lantern Ring round the black hole before the Scourge's <b>Hunger</b> fills. Then whoever holds the most wins the match.</p><p>The clock is paused. Each step introduces one rule, and most give you a small task.</p>` },
-      { id: 'home', title: 'Your home', tab: () => (phone() ? 'you' : null), anchor: () => (phone() ? '#sheet .meb' : '#me'), body: (c) => `<p>You are <b>${c.p.name}</b>, ${S.FACTIONS[c.me].blurb}. Your home makes a lot of <b>${RN[c.p.rich]}</b> every month and a little of everything else.</p><p>This panel shows your stores and, beside each, what you gain a month. Ships and most things cost ice, ore and light; technology costs relic shards.</p>` },
-      { id: 'jobs', title: 'Ships do any job', tab: 'fleet', anchor: '[data-k="jobs"]', body: (c) => `<p>You start with <b>2 Ships</b>, and any Ship can do any job. At home it <b>mines</b> (adding to your income every month) or <b>guards</b> (adding 2 to your home's defence against raids). Away from home, Ships fight, burn Blight off worlds and build the Ring.</p><p>Moving Ships between jobs is free and instant. Choosing their jobs well is the heart of the game.</p>`, task: () => 'Put both Ships on mining: press + beside Mining.', check: (c) => c.p.mine >= Math.min(2, c.p.ships.ship) },
-      { id: 'time', title: 'Let time run', anchor: '#top .speed', free: true, body: () => `<p>The game runs in months, about 20 seconds each at normal speed, and your stores fill as it runs. Pause any time with ❚❚ or the Space bar; ▶▶ and ▶▶▶ go faster.</p><p>No raids come in this tutorial's first half-year, so mining with both Ships is safe for now.</p>`, task: () => 'Press ▶ and let the clock reach month 2.', check: (c) => c.s.month >= 1 || S.draftWaiting(c.s) },
-      { id: 'draft', title: 'The draft', free: true, hideIf: (c) => S.draftWaiting(c.s), body: () => `<p>Every 3 months there is a <b>draft</b>: five cards go face up, the lowest score picks first, and the card nobody takes is thrown away. Each card says exactly what it does.</p><p>Let the clock reach month 2 and the first draft opens. In this one you pick first.</p>`, task: () => 'Take a card in the draft.', check: (c) => c.p.hand.length > 0 || c.p.st.cardsPlayed > 0 },
-      { id: 'play', title: 'Playing a card', tab: 'cards', anchor: '.hand .gcard', body: () => `<p>Cards wait in your hand, 4 at most, until you play them. Most work at once; a few last 3 months; some ask for a target, like a world in your reach. Play them when they help most. Your rivals do the same.</p>`, task: () => 'Play the card you took.', check: (c) => c.p.st.cardsPlayed > c.base.cards },
-      { id: 'build', title: 'Build a Ship', tab: 'fleet', anchor: '[data-k="build-ship"]', body: () => `<p>More Ships mean more income, a safer home and bigger strikes. A Ship costs ore, light and ice, and each one costs a little more than the last.</p><p><b>Build to mine</b> grows your economy; <b>Build to guard</b> makes your home safer.</p>`, task: () => 'Build a Ship.', check: (c) => S.owned(c.s, c.p, 'ship') > c.base.ships },
-      { id: 'trade', title: 'Trade', tab: 'trade', anchor: '#sheet .verdict.good, #sheet .verdict.bad', body: (c) => `<p>You make plenty of ${RN[c.p.rich]}, but Ships need ice, ore and light alike. Trade for what you lack.</p><p>The <b>Exchange</b> always works but keeps a quarter. A <b>deal</b> with a rival costs less, but they must agree. The line under the deal form tells you their answer before you ask, and <b>Ask for N instead</b> sets a price they will take.</p>`, task: () => 'Make one trade, on the Exchange or with a rival.', check: (c) => c.p.st.trades + c.p.st.exchanges > c.base.trades },
-      { id: 'tech', title: 'Technology', tab: 'tech', anchor: '#sheet .item:not(.owned) .btn.go', body: () => `<p>Relic shards buy technology. Each one you learn makes the next 20% dearer, but a technology is cheaper for every rival who already knows it.</p><p>Ion engines add reach. Hull plating makes every Ship stronger. Ring geometry lets you build the Ring.</p>`, task: () => 'Learn any technology.', check: (c) => Object.keys(c.p.tech).length > c.base.techs },
-      { id: 'raids', title: 'Raids and the guard', tab: 'events', anchor: '#sheet h3', body: () => `<p>Worlds with pink labels are <b>Nests</b>, the Scourge's strongholds. When a Nest passes close to a home, it sends raiders. Your defence is your home's own guns (4) plus 2 for each guarding Ship.</p><p>Lose a fight and your home is damaged; you lose a tenth of your stores and a fifth of your miners. This Events tab shows raids before they arrive. From month 7, they will.</p>`, task: () => 'Put at least one Ship back on guard (Fleet tab).', check: (c) => S.guards(c.p) >= 1 },
-      { id: 'strike', title: 'Win back a world', tab: 'worlds', anchor: '[data-k="worldcard"]', onEnter: (c) => { T.target = pickTarget(c); if (T.target != null) G.select(T.target); }, body: (c) => { const w = T.target != null ? c.s.worlds[T.target] : null; return w ? `<p>Blighted worlds can be won back. <b>${w.name}</b> is in your reach. Its Blight fights with strength <b>${S.hostile(c.s, w)}</b>, and each Ship attacks with 2.</p><p>Send enough Ships to win. The winners stay to burn the Blight off (more Ships burn faster), then fly home to their jobs.</p>` : `<p>Blighted worlds can be won back: send Ships whose attack (2 each) beats the Blight's strength. No easy one is in your reach right now, so skip this step and try it later.</p>`; }, task: (c) => (T.target != null ? `Send Ships to ${c.s.worlds[T.target].name}. “Pick a force for me” helps.` : null), check: (c) => T.target != null && (c.s.missions.some((m) => m.owner === c.me && m.target === T.target) || c.s.worlds[T.target].owner === c.me) },
-      { id: 'settler', title: 'Settlers', tab: 'fleet', anchor: '[data-k="build-settler"]', body: () => `<p>The <b>Settler</b> is the one special hull. It claims a world that is clean of Blight, and is used up doing it. Each costs more for every world you hold.</p><p>A held world pays you every month and scores its depth: 1 at the Edge, up to 5 in the Furnace beside the black hole.</p>`, task: () => 'Get a Settler: build one, or play Settler Charter if you hold it.', check: (c) => S.owned(c.s, c.p, 'settler') > 0 || c.p.st.claimsEver > 0 },
-      { id: 'claim', title: 'Claim the world', tab: 'worlds', anchor: '[data-k="worldcard"]', free: true, onEnter: (c) => { if (T.target != null) G.select(T.target); G.A.launch = { ship: 0, settler: Math.min(1, c.p.ships.settler) }; }, body: (c) => { const w = T.target != null ? c.s.worlds[T.target] : null; return `<p>Send your Settler${w ? ` to <b>${w.name}</b>` : ' to a clean world in reach'}. If your Ships are still burning the Blight off, it waits with them and claims the world the moment it is clean.</p><p>Then let time run (▶) until the claim comes through.</p>`; }, task: () => 'Claim a world.', check: (c) => c.p.st.claimsEver > 0 },
-      { id: 'nests', title: 'Nests and joint strikes', tab: 'worlds', anchor: '#sheet h3', body: () => `<p>Nests are too strong for one fleet, because their strength follows everyone's fleets. So anyone may <b>call a joint strike</b> on one. Each faction commits Ships in secret until the muster; if the total is too small, the strike stands down.</p><p>If it wins, the biggest contributor gets the right to claim the world, the others earn <b>Favour</b> points, everyone shares the loot, and the Hunger falls.</p>` },
-      { id: 'hunger', title: 'The Hunger', anchor: '#top .meter.hunger', body: () => `<p>Every Nest feeds the <b>Hunger</b> each month, and the Hunger makes Blight grow faster, raids hit harder and orbits sink faster. If it reaches 150, the dark wins and <b>everyone loses</b>, whatever the scores.</p><p>Beating Nests and lighting Ring segments push it back down.</p>` },
-      { id: 'ring', title: 'The Lantern Ring', anchor: '#top .meter.ringm', body: () => `<p>This is how the table wins. Learn <b>Ring geometry</b>, then build a segment: pay for it and send a crew of at least 2 Ships to the black hole's edge, from the Worlds tab. Live Nests in the Furnace ambush the crew, so send enough.</p><p>Each segment you light scores you 3, 3, 2, 2, then 1 point. Light all 8 and everyone survives.</p>` },
-      { id: 'orbit', title: 'Your orbit', tab: () => (phone() ? 'you' : null), anchor: () => (phone() ? '#sheet .orbit' : '#me .orbit'), body: () => `<p>Every home sinks a little toward the black hole each month, faster as the Hunger grows. Below 6.5 it is lost, and so is the match. Burn ice to climb back, from the Fleet tab.</p>` },
-      { id: 'score', title: 'Scores and your secret goal', anchor: '#top .scores', body: (c) => `<p>Points come from worlds you hold, Ring segments you light, Favour, and your <b>secret goal</b>: “${S.DOCTRINES[c.p.doctrine].text}”, worth 4 at the end. Every rival has one too.</p><p>The lowest score picks first in each draft, so falling behind is never hopeless.</p>` },
-      { id: 'done', title: 'You know every rule', next: 'Play on', anchor: '.rulesb', body: () => `<p>The match carries on from here. In month 7 raids begin and rivals start calling joint strikes; I'll point things out the first time they happen.</p><p>The <b>Rules</b> button up top has everything, including every card in the deck.</p>` },
+      { id: 'welcome', title: 'Welcome to Inward', point: (c) => 'key:' + c.p.key,
+        body: (c) => `<p>Four homes sit at the Edge of a solar system: yours, <b>${c.p.name}</b>, and three played by the computer. At its heart is a black hole, and the <b>Scourge</b> is spreading out of it.</p><p>You compete to hold the most worlds, but you also win or lose <b>together</b>: build the Lantern Ring round the black hole before the Scourge's Hunger fills.</p><p>There are only two things to do: <b>drag Ships</b> from planet to planet, and <b>drag cards</b> from your hand.</p>` },
+      { id: 'home', title: 'Your home and your Ships', point: (c) => 'key:' + c.p.key,
+        body: (c) => `<p>This is your home. The chip under its name shows your <b>2 Ships</b>. Every Ship can do anything: where it is decides what it does. On a planet of yours it guards; on a blighted world it fights; at the black hole it builds the Ring.</p><p>Top left is your <b>light</b> (<b>${Math.floor(c.p.light)}</b>), the only currency. Your planets make more every turn.</p>` },
+      { id: 'build', title: 'Play a card: build a Ship', anchor: '[data-k="b:build"]', guide: (c) => ['[data-k="b:build"]', 'key:' + c.p.key], blockEnd: true,
+        body: (c) => `<p>Your hand is along the bottom. The first three cards are always there. <b>Build a Ship</b> costs ${c.S.shipCost(c.s, c.p)} light; each Ship you own makes the next one cost a little more.</p>`,
+        task: () => 'Drag “Build a Ship” onto your home. (Or tap it, then tap your home.)', check: (c) => c.S.ownedShips(c.p) > c.base.ships },
+      { id: 'strike', title: 'Send Ships: win a world back', point: (c) => (c.W ? 'key:' + c.W : null), guide: (c) => (c.W ? ['key:' + c.p.key, 'key:' + c.W] : null), blockEnd: true,
+        onEnter: (c) => { T.W = pickTarget(c); },
+        body: (c) => { if (!c.W) return '<p>Blighted worlds can be won back with Ships. None is in reach right now, so skip this step and try it later.</p>'; const w = c.s.worlds[+c.W.slice(1)]; return `<p><b>${w.name}</b> is blighted: its label says <b>Blight ${c.S.hostile(c.s, w)}</b>. Each Ship attacks with ${c.S.shipAtk(c.p)}. Send more attack than the Blight and you win it back.</p><p>When you drag, a ring shows how far your fleets reach, and the planets you can send to light up.</p>`; },
+        task: (c) => (c.W ? `Drag from your home to ${wname(c)}, then press Send.` : null),
+        check: (c) => !!c.W && (ordersTo(c, c.W, 'ship') > 0 || c.S.at(c.p, c.W).ship > 0) },
+      { id: 'end1', title: 'End the turn', anchor: '#endbtn',
+        body: () => '<p>The arrow is your order; tap its number to cancel it. Your rivals plan at the same time and you can\'t see their orders.</p><p>When you press <b>End turn</b>, everyone\'s moves happen at once: fleets fly, battles are fought, and everyone earns light.</p>',
+        task: () => 'Press End turn.', check: (c) => c.s.t > c.base.t && !G.A.anim },
+      { id: 'settler', title: 'Settlers claim worlds', anchor: '[data-k="b:settle"]', guide: (c) => ['[data-k="b:settle"]', 'key:' + c.p.key], blockEnd: true,
+        body: (c) => { const w = c.W && c.s.worlds[+c.W.slice(1)]; const won = w && (w.beaten || w.blight === 0); return `<p>${won ? `You won ${w.name} back! Your Ships stay there and burn the Blight off; more Ships burn faster.` : 'Sometimes a strike is thrown back; send more next time.'}</p><p>To make a world yours you need a <b>Settler</b>. It claims a clean world it reaches, and is used up doing it. A world you hold makes light every turn and scores points.</p>`; },
+        task: () => 'Drag “Build a Settler” onto your home.', check: (c) => c.S.ownedSettlers(c.p) > 0 || c.p.st.claimsEver > 0 },
+      { id: 'send', title: 'Send the Settler', point: (c) => (c.W ? 'key:' + c.W : null), guide: (c) => (c.W ? ['key:' + c.p.key, 'key:' + c.W] : null), blockEnd: true,
+        body: (c) => `<p>Drag from your home to ${wname(c)} again. The popup has a row for Settlers: send 1. If the Blight isn't gone yet, the Settler waits with your Ships and claims the world as soon as it's clean.</p>`,
+        task: (c) => `Send the Settler to ${wname(c)}.`, check: (c) => c.p.st.claimsEver > 0 || (c.W && (ordersTo(c, c.W, 'settler') > 0 || c.S.at(c.p, c.W).settler > 0)) || (!c.W && c.p.orders.some((o) => o.settler > 0)) },
+      { id: 'claim', title: 'Claim it', anchor: '#endbtn',
+        body: () => '<p>End turns until the world is yours. Its label turns your colour.</p><p>Every 2 turns there is a <b>draft</b>: cards go face up and everyone takes one. This first time you pick first.</p>',
+        task: () => 'End turns until you hold a world.', check: (c) => c.p.st.claimsEver > 0 && !G.A.anim },
+      { id: 'card', title: 'Play your card', anchor: '[data-k="h:0"]',
+        guide: (c) => { const id = c.p.hand[0], need = id && c.S.CARDS[id].need, to = need ? c.S.cardTargets(c.s, c.p, id) : null; return id ? ['[data-k="h:0"]', to && to.length ? 'key:' + (to.includes(c.p.key) ? c.p.key : to[0]) : 'board'] : null; },
+        skipIf: (c) => !c.p.hand.length && c.p.st.cardsPlayed === 0 && !c.S.draftWaiting(c.s) && c.s.stats.drafts > 0,
+        body: () => '<p>Drafted cards wait in your hand (5 at most) until you play them. Each says exactly what it does, and the bottom line says where to drag it: onto one of your planets, a blighted world, a Nest, or anywhere on the board.</p><p>Greyed-out cards say why they can\'t be played yet.</p>',
+        task: () => 'Play a card from your hand.', check: (c) => c.p.st.cardsPlayed > c.base.cards },
+      { id: 'raids', title: 'Nests and raids', point: (c) => { const k = nearestNest(c); return k ? 'key:' + k : null; },
+        body: () => '<p>Worlds with magenta labels are <b>Nests</b>, the Scourge\'s strongholds. Every few turns a Nest sends a <b>raid</b> at a planet near it. You see it a turn ahead: a dashed magenta arrow with its strength.</p><p>To hold, keep Ships on the planet: each defends with 2, plus the planet\'s own guns. Hover or tap a planet to see its defence. A raid that breaks through damages your home or takes your world.</p>' },
+      { id: 'rally', title: 'Joint strikes', anchor: '[data-k="b:rally"]', point: (c) => { const k = nearestNest(c); return k ? 'key:' + k : null; },
+        body: () => '<p>Nests are too strong for one fleet. Drag <b>Rally</b> onto a Nest to call a joint strike: everyone\'s Ships that gather there over the next 2 turns fight it together. The CPUs join in.</p><p>Beat a Nest and the biggest contributor may claim it, the others earn Favour points, and the Hunger falls.</p>' },
+      { id: 'ring', title: 'The Hunger and the Ring', anchor: '#top .ringm', point: () => 'key:hz',
+        body: (c) => `<p>Every Nest feeds the <b>Hunger</b> (top bar). If it reaches ${c.S.C.hungerMax}, everyone loses. Beating Nests and lighting the Ring push it back.</p><p><b>Drag Ships onto the black hole</b> to build the Lantern Ring: each Ship does 1 work and is used up. Whoever does the most on a segment lights it, for points. Light all ${c.S.C.segments} by turn ${c.S.C.turns} and everyone survives.</p>` },
+      { id: 'score', title: 'Scores and your secret goal', anchor: '#top .scores',
+        body: (c) => `<p>Points come from worlds you hold (1 at the Edge up to 5 near the black hole), Ring segments, Favour, and your <b>secret goal</b>: “${c.S.DOCTRINES[c.p.doctrine].text}”, worth ${c.S.C.doctrinePoints} at the end.</p><p>The lowest score picks first in each draft, so falling behind is never hopeless.</p>` },
+      { id: 'done', title: 'That\'s every rule', next: 'Play on', anchor: '.rulesb',
+        body: () => '<p>The match carries on from here. I\'ll point things out the first time they happen.</p><p>The <b>Rules</b> button up top has everything, including every card in the deck.</p>' },
     ];
   }
   // the first time each of these happens after the lessons, a short tip
   const TIPS = {
-    call: (c, e) => ({ title: 'A joint strike is called', body: `<p>${esc(e.text)}</p><p>Open the <b>Worlds</b> tab to commit Ships before the muster. They wait at home and do no other job until then. The biggest contributor wins the right to claim; the rest earn Favour.</p>` }),
-    raidwarn: (c, e) => ({ title: 'Raiders are coming', body: `<p>${esc(e.text)}</p><p>Your defence is ${Math.floor(G.SIM.homeDefence(c.p, c.s))}. If that's short, move miners to guard in the <b>Fleet</b> tab (“Guard just enough” does it for you), or build Ships to guard.</p>` }),
-    offer: () => ({ title: 'A rival wants to trade', body: '<p>Offers wait in the <b>Trade</b> tab for a month. The goods are held until you accept or decline.</p>' }),
-    nest: (c, e) => ({ title: 'A new Nest', body: `<p>${esc(e.text)} Each Nest feeds the Hunger every month, so the table needs to beat them, usually together.</p>` }),
+    raidwarn: (c, e) => ({ title: 'A raid is coming', point: 'key:' + e.key, body: `<p>${esc(e.text)}</p><p>Follow the magenta arrow. Your defence there is <b>${Math.round(c.S.defenceAt(c.s, c.p, e.key))}</b>. Drag Ships onto that planet before you end the turn, or play Build a Ship on it.</p>` }),
+    rally: (c, e) => ({ title: 'A rival calls a joint strike', point: 'key:' + e.key, body: `<p>${esc(e.text)}</p><p>Drag Ships there to join. Everyone who joins fights together; the biggest contributor may claim the world, and the others earn Favour points.</p>` }),
+    nest: (c, e) => ({ title: 'A new Nest', point: 'key:' + e.key, body: `<p>${esc(e.text)} Each Nest feeds the Hunger every turn, so the table needs to beat them, usually together.</p>` }),
   };
-  const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-  const ctx = () => { const s = G.A.s, me = G.A.me; return { s, me, p: s.players[me], base: T.base }; };
-  const val = (x, c) => (typeof x === 'function' ? x(c) : x);
 
   function enter(i) {
     const list = T.list;
-    if (i >= list.length) { T.i = list.length; T.finished = true; hide(); if (!G.A.speed) G.A.speed = 1; return; }
-    T.i = i; T.doneAt = 0; T.skipped = false; T.pre = false;
+    if (i >= list.length) { finish(); return; }
+    T.i = i; T.doneAt = 0; T.pre = false;
     const s = G.A.s, p = s.players[G.A.me], st = list[i];
-    T.base = { ships: G.SIM.owned(s, p, 'ship'), trades: p.st.trades + p.st.exchanges, techs: Object.keys(p.tech).length, cards: p.st.cardsPlayed, month: s.month };
+    T.base = { ships: G.SIM.ownedShips(p), cards: p.st.cardsPlayed, t: s.t };
     if (st.onEnter) st.onEnter(ctx());
-    // a task that is already done when its step opens shows ticked, and waits for Next so the step can still be read
+    if (st.skipIf && st.skipIf(ctx())) { enter(i + 1); return; }
+    // a task already done when its step opens shows ticked and waits for Next, so the step can still be read
     if (st.check && st.check(ctx())) { T.doneAt = performance.now(); T.pre = true; }
-    const tab = val(st.tab, ctx()); if (tab) G.setTab(tab);
-    if (!st.free) G.A.speed = 0;
     lastCoach = ''; draw();
   }
-  function hide() { const el = $('coach'); el.classList.add('hide'); el.innerHTML = ''; lastCoach = ''; $('toasts').style.bottom = ''; for (const h of document.querySelectorAll('.hl')) h.classList.remove('hl'); }
+  function finish() { if (!T) return; T.finished = true; T.i = T.list.length; G.store.set('tutorialDone', true); hide(); }
+  function hide() { const el = $('coach'); el.classList.add('hide'); document.body.classList.remove('coaching'); el.innerHTML = ''; lastCoach = ''; for (const h of document.querySelectorAll('.hl')) h.classList.remove('hl'); T && (T.point = null, T.guide = null); }
+  const covered = () => (phone() && !!G.A.send) || !$('draft').classList.contains('hide') || !$('rules').classList.contains('hide') || !$('overlay').classList.contains('hide');
 
   function draw() {
     const el = $('coach');
-    // the draft has the stage while it is open; the coach waits behind it
-    if (!$('draft').classList.contains('hide')) { if (lastCoach) hide(); return; }
-    let html;
+    if (covered()) { if (lastCoach) hide(); return; }
+    let html, c = ctx();
     if (T.tip) {
       html = `<div class="cstep">Tip</div><h2>${T.tip.title}</h2>${T.tip.body}<div class="cbtns"><span></span><button class="btn small go" data-tq="gotit">Got it</button></div>`;
+      T.point = T.tip.point || null; T.guide = null; T.anchor = null;
     } else {
       if (T.finished || T.i < 0) { hide(); return; }
-      const st = T.list[T.i], c = ctx();
-      if (st.hideIf && st.hideIf(c)) { if (lastCoach) hide(); return; }
-      const task = st.task ? st.task(c) : null, done = T.doneAt > 0;
+      const st = T.list[T.i], task = st.task ? st.task(c) : null, done = T.doneAt > 0;
       html = `<div class="cstep">Tutorial · ${T.i + 1} of ${T.list.length}</div><h2>${st.title}</h2>${st.body(c)}
         ${task ? `<div class="task${done ? ' done' : ''}"><span>${done ? '✓' : '→'}</span><span>${task}</span></div>` : ''}
-        <div class="cbtns"><button class="btn small" data-tq="end">End tutorial</button><span></span>${task && !done ? '<button class="btn small" data-tq="skip">Skip this step</button>' : `<button class="btn small go" data-tq="next">${st.next || 'Next'}</button>`}</div>`;
+        <div class="cbtns"><button class="btn small" data-tq="end">Skip tutorial</button><span></span>${task && !done ? '<button class="btn small" data-tq="skip">Skip this step</button>' : `<button class="btn small go" data-tq="next">${st.next || 'Next'}</button>`}</div>`;
+      T.point = val(st.point, c) || null; T.guide = done ? null : val(st.guide, c) || null; T.anchor = val(st.anchor, c) || null;
     }
-    if (html !== lastCoach) { lastCoach = html; el.innerHTML = html; el.classList.remove('hide'); }
+    if (html !== lastCoach) { lastCoach = html; el.innerHTML = html; el.classList.remove('hide'); document.body.classList.add('coaching'); }
     place();
+    highlight();
   }
-  // the coach sits at the foot of the open board on wide screens, and under the top bar on phones
+  // the coach sits under the top bar on wide screens, and just above the hand on phones
   function place() {
-    const el = $('coach'), fa = G.freeArea();
-    if (phone()) { el.style.left = '50%'; el.style.top = fa.top + 6 + 'px'; el.style.bottom = ''; $('toasts').style.bottom = ''; return; }
-    el.style.left = (fa.left + fa.right) / 2 + 'px'; el.style.top = ''; el.style.bottom = '12px';
-    $('toasts').style.bottom = el.offsetHeight + 24 + 'px';
+    const el = $('coach');
+    if (phone()) { el.style.top = 'auto'; el.style.bottom = innerHeight - $('dock').getBoundingClientRect().top + 6 + 'px'; }
+    else { el.style.bottom = ''; el.style.top = $('top').getBoundingClientRect().bottom + 10 + 'px'; }
   }
   function highlight() {
-    for (const h of document.querySelectorAll('.hl')) h.classList.remove('hl');
-    if (!T || T.tip || T.finished || T.i < 0 || !$('draft').classList.contains('hide')) return;
-    const st = T.list[T.i]; if (!st.anchor || (st.hideIf && st.hideIf(ctx()))) return;
-    const a = document.querySelector(val(st.anchor, ctx()));
-    if (a) { a.classList.add('hl'); if (T.shown !== T.i) { T.shown = T.i; a.scrollIntoView({ block: 'nearest' }); } }
+    for (const h of document.querySelectorAll('.hl')) if (!T.anchor || !h.matches(T.anchor)) h.classList.remove('hl');
+    if (!T.anchor || covered()) return;
+    const a = document.querySelector(T.anchor);
+    if (a && !a.classList.contains('hl')) { a.classList.add('hl'); if (a.closest('#hand')) a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+  }
+  // where a pointer target is on screen: a planet ('key:w3'), the open board ('board'), or an element (a selector)
+  function spot(x) {
+    if (!x) return null;
+    if (x === 'board') { const fa = G.freeArea(); return { x: (fa.left + fa.right) / 2 + 60, y: (fa.top + fa.bottom) / 2 + 40 }; }
+    if (x.startsWith('key:')) { const r = G.view.screenOf(x.slice(4)); return r.on ? r : null; }
+    const el = document.querySelector(x); if (!el) return null;
+    const b = el.getBoundingClientRect(); if (!b.width) return null;
+    return { x: b.left + b.width / 2, y: b.top + Math.min(40, b.height / 2) };
+  }
+  // the pulsing ring and the drag guide follow the board every frame
+  const dot = document.createElement('div'); dot.id = 'guide'; dot.className = 'hide'; dot.setAttribute('aria-hidden', 'true'); document.body.appendChild(dot);
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const ring = $('pointer');
+    const busy = !T || T.finished && !T.tip || covered() || G.A.anim || G.A.send || G.A.drag && G.A.drag.moved || G.A.cdrag;
+    const pt = busy ? null : spot(T.point);
+    if (pt) { ring.classList.remove('hide'); ring.style.left = pt.x + 'px'; ring.style.top = pt.y + 'px'; } else ring.classList.add('hide');
+    const g = busy || !T.guide ? null : [spot(T.guide[0]), spot(T.guide[1])];
+    if (g && g[0] && g[1]) {
+      const u = ((now / 1600) % 1), k = Math.min(1, u / 0.75), e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
+      dot.classList.remove('hide'); dot.style.left = g[0].x + (g[1].x - g[0].x) * e + 'px'; dot.style.top = g[0].y + (g[1].y - g[0].y) * e + 'px';
+      dot.style.opacity = String(u < 0.08 ? u / 0.08 : u > 0.85 ? Math.max(0, 1 - (u - 0.85) / 0.15) : 1);
+    } else dot.classList.add('hide');
   }
 
   $('coach').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tq]'); if (!b || !T) return;
     const q = b.dataset.tq;
-    if (q === 'end') { T.finished = true; T.tip = null; hide(); G.toast('Tutorial ended. The Rules button has everything.'); return; }
-    if (q === 'gotit') { T.tip = null; if (T.resume) { G.A.speed = T.resume; T.resume = 0; } lastCoach = ''; draw(); return; }
+    if (q === 'end') { finish(); G.toast('Tutorial skipped. The Rules button has everything, and the start screen can replay it.'); return; }
+    if (q === 'gotit') { T.tip = null; lastCoach = ''; draw(); return; }
     if (q === 'skip' || q === 'next') enter(T.i + 1);
   });
 
   IW.tutorial = {
-    start() { G = IW.game; T = { i: -1, list: steps(), tips: new Set(), finished: false, tip: null }; enter(0); },
-    stop() { if (T) { T = null; hide(); } },
-    active: () => !!T,
-    state: () => T && { step: T.i, id: T.i >= 0 && T.list[T.i] ? T.list[T.i].id : null, doneAt: T.doneAt, pre: T.pre, now: performance.now(), finished: T.finished, tip: !!T.tip },
+    start() { G = IW.game; T = { i: -1, list: steps(), tips: new Set(), finished: false, tip: null, W: null }; enter(0); if (!T.raf) { T.raf = 1; requestAnimationFrame(frame); } },
+    stop() { if (T) { T.finished = true; T.tip = null; hide(); T = null; } },
+    active: () => !!T && !T.finished,
+    state: () => T && { step: T.i, id: T.i >= 0 && T.list[T.i] ? T.list[T.i].id : null, doneAt: T.doneAt, pre: T.pre, finished: T.finished, tip: !!T.tip, W: T.W },
+    // End turn waits while a lesson needs the board as it is
+    blockEnd() { if (!T || T.finished || T.tip || T.i < 0) return ''; const st = T.list[T.i]; return st.blockEnd && !T.doneAt ? 'Do this step first, or press “Skip this step”' : ''; },
+    poke() { if (T) this.tick(); },
     tick() {
       if (!T) return;
       if (!T.finished && !T.tip && T.i >= 0) {
         const st = T.list[T.i], c = ctx();
         if (st.check && !T.doneAt && st.check(c)) T.doneAt = performance.now();
-        if (T.doneAt && !T.pre && performance.now() - T.doneAt > 1300) { enter(T.i + 1); return; }
+        if (T.doneAt && !T.pre && performance.now() - T.doneAt > 1100) { enter(T.i + 1); return; }
       }
-      draw(); highlight();
+      draw();
     },
     event(e) {
       if (!T || !T.finished || T.tip) return;
       const c = ctx(), me = c.me;
-      const key = e.kind === 'call' && e.p != null && e.p !== me && e.w != null ? 'call' : e.kind === 'raidwarn' && e.p === me ? 'raidwarn' : e.kind === 'offer' ? 'offer' : e.kind === 'nest' ? 'nest' : null;
-      if (!key || T.tips.has(key)) return;
+      const key = e.kind === 'raidwarn' && e.p === me ? 'raidwarn' : e.kind === 'rally' && e.p != null && e.p !== me ? 'rally' : e.kind === 'nest' ? 'nest' : null;
+      if (!key || T.tips.has(key) || !e.key) return;
       T.tips.add(key); T.tip = TIPS[key](c, e);
-      if (G.A.speed) { T.resume = G.A.speed; G.A.speed = 0; }
       lastCoach = ''; draw();
     },
   };
