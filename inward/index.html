@@ -62,7 +62,7 @@ i.ice { background: var(--ice); } i.ore { background: var(--ore); } i.light { ba
 #panel { position: fixed; right: max(8px, env(safe-area-inset-right)); top: 74px; bottom: max(8px, env(safe-area-inset-bottom)); width: 360px; z-index: 2; display: flex; flex-direction: column; padding: 8px 4px 8px 10px; }
 .tabs { display: flex; gap: 4px; flex-wrap: wrap; padding-right: 6px; margin-bottom: 6px; }
 .tabs { flex-wrap: nowrap; }
-.tabs button { border: 2.5px solid var(--ink); background: #fff; border-radius: 10px; padding: 3px 7px; font-weight: 900; min-height: 32px; position: relative; font-size: 13px; flex: 1 1 auto; }
+.tabs button { border: 2.5px solid var(--ink); background: #fff; border-radius: 10px; padding: 3px 4px; font-weight: 900; min-height: 32px; position: relative; font-size: 12.5px; flex: 1 1 auto; }
 .tabs button.on { background: var(--ink); color: #fff; }
 .tabs button .badge { position: absolute; top: -7px; right: -6px; background: var(--scourge); color: #fff; border: 2px solid var(--ink); border-radius: 9px; font-size: 10.5px; padding: 0 4px; line-height: 15px; }
 #sheet { overflow-y: auto; flex: 1; padding-right: 6px; }
@@ -97,6 +97,51 @@ i.ice { background: var(--ice); } i.ore { background: var(--ore); } i.light { ba
 .log time { color: var(--muted); font-weight: 800; margin-right: 4px; font-variant-numeric: tabular-nums; }
 .log .k-battle { } .log .k-raid { color: #7a2a52; } .log .k-claim, .log .k-ring { color: var(--good); font-weight: 700; } .log .k-nest, .log .k-lost, .log .k-fall { color: var(--bad); font-weight: 700; } .log .k-trade { color: var(--muted); }
 .fold { display: none; }
+
+/* ships and jobs */
+.job { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px; align-items: center; margin: 7px 0; }
+.job small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 700; }
+.job button { width: 34px; height: 34px; border: 2.5px solid var(--ink); border-radius: 9px; background: #fff; font-weight: 900; font-size: 17px; }
+.job output { min-width: 32px; text-align: center; font-weight: 900; font-size: 19px; font-variant-numeric: tabular-nums; }
+.fx { background: #fff3c9; border-radius: 10px; padding: 4px 8px; font-size: 12px; font-weight: 800; margin: 4px 0; }
+.rulesb { margin-left: 2px; }
+
+/* cards: a colour band for the kind, the name, and exactly what it does */
+.gcard { border: 3px solid var(--ink); border-radius: 14px; background: #fff; overflow: hidden; box-shadow: 0 3px 0 var(--ink); display: flex; flex-direction: column; text-align: left; color: var(--ink); }
+.gcard .band { background: var(--kc); border-bottom: 3px solid var(--ink); display: flex; align-items: center; gap: 6px; padding: 3px 8px; font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; }
+.gcard .band svg { width: 18px; height: 18px; fill: #fff; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; flex: none; }
+.gcard > b { font-size: 15px; padding: 6px 9px 0; }
+#sheet .gcard p, .gcard p { margin: 3px 9px 8px; font-size: 12.5px; font-weight: 700; flex: 1; }
+.gcard > small { padding: 0 9px 7px; }
+.gcard .cf { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; justify-content: flex-end; padding: 0 8px 8px; }
+.gcard .cf small { flex: 1 1 100%; }
+.gcard .cf select { flex: 1 1 auto; max-width: 100%; font-size: 12px; }
+.hand { display: grid; gap: 8px; }
+.deck { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+details summary { cursor: pointer; font-weight: 900; margin: 10px 0 4px; }
+.draftc { width: min(960px, 100%) !important; }
+.draftc .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin-top: 10px; }
+.pick { border: 0; padding: 0; background: none; text-align: left; border-radius: 14px; display: flex; }
+.pick .gcard { flex: 1; transition: transform .12s; }
+.pick:hover .gcard, .pick:focus-visible .gcard { transform: translateY(-4px); }
+.pick .take { display: block; margin: 0 8px 8px; padding: 4px; border-radius: 9px; background: var(--ink); color: #fff; font-weight: 900; text-align: center; font-size: 12.5px; }
+.rules .hd { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+.rules p { font-size: 13.5px; }
+.tutbox { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--paper2); border-radius: 12px; padding: 8px 10px; margin: 10px 0; }
+.tutbox span { flex: 1 1 220px; font-weight: 700; font-size: 13px; }
+
+/* the tutorial's coach card, and the ring it draws round what it means */
+#coach { position: fixed; z-index: 16; width: min(440px, calc(100vw - 20px)); padding: 10px 14px 12px; transform: translateX(-50%); max-height: 46vh; overflow-y: auto; }
+#coach .cstep { font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#coach h2 { margin: 2px 0 4px; font-size: 18px; font-weight: 900; }
+#coach p { margin: 4px 0; font-size: 13.5px; }
+#coach .task { margin: 8px 0 4px; padding: 6px 9px; border-radius: 10px; background: #fff3c9; font-weight: 900; font-size: 13.5px; display: flex; gap: 8px; }
+#coach .task.done { background: #e2f5e6; }
+#coach .cbtns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#coach .cbtns span { flex: 1; }
+.hl { outline: 4px solid var(--accent) !important; outline-offset: 2px; animation: hl .9s ease-in-out infinite alternate; }
+@keyframes hl { from { outline-color: var(--accent); } to { outline-color: #ff8a3d; } }
+@media (prefers-reduced-motion: reduce) { .hl { animation: none; } .pick .gcard { transition: none; } }
 
 /* toasts and overlays */
 #toasts { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(12px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; align-items: center; z-index: 4; pointer-events: none; width: min(520px, calc(100vw - 20px)); }
@@ -143,7 +188,12 @@ table.sc th:first-child, table.sc td:first-child { text-align: left; }
   #panel.folded { height: auto; }
   #panel.folded #sheet { display: none; }
   .fold { display: block; width: 100%; border: 2.5px solid var(--ink); background: #fff; border-radius: 10px; font-weight: 900; padding: 2px; margin-bottom: 6px; min-height: 30px; }
-  .tabs button { padding: 2px 7px; font-size: 12.5px; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .tabs button { padding: 2px 4px; font-size: 12.5px; }
+  #toasts { z-index: 17; }
+  #toasts .toast:not(:last-child) { display: none; } /* one at a time on a phone: the newest */
+  #coach { max-height: 40vh; }
+  .draftc .row { grid-template-columns: 1fr 1fr; }
   .lbl { font-size: 10.5px; padding: 0 5px; }
   .lbl small { font-size: 9.5px; }
   #toasts { bottom: calc(44vh + 14px); }
@@ -169,6 +219,9 @@ table.sc th:first-child, table.sc td:first-child { text-align: left; }
 </aside>
 <div id="toasts" aria-live="polite"></div>
 <div id="overlay" class="overlay hide"></div>
+<div id="draft" class="overlay hide"></div>
+<div id="rules" class="overlay hide"></div>
+<div id="coach" class="card hide" role="dialog" aria-live="polite" aria-label="Tutorial"></div>
 <div id="loading">Building the system…</div>
 
 <!-- the art kit and the rules engine are classic scripts; three.js comes from a pinned CDN build -->
@@ -178,6 +231,7 @@ table.sc th:first-child, table.sc td:first-child { text-align: left; }
 <script src="js/sim.js"></script>
 <script src="js/view.js"></script>
 <script src="js/game.js"></script>
+<script src="js/tutorial.js"></script>
 <script type="module">
   import * as THREE from 'three';
   import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';

@@ -65,15 +65,16 @@
     const hoop = K.meshes(K.model((g) => K.part(g, K.geo.torus(1, 0.07, 4, 40), PAL.brass, { r: [K.X, 0, 0] }))); hoop.visible = false; scene.add(hoop);
     let selected = null;
 
-    /* ---------- fleets: one instanced fleet per faction and class, rebuilt when a technology raises its tier ---------- */
-    const CAP = { skiff: 14, dart: 36, warden: 12, lantern: 10, tender: 5, sunbreaker: 5, ringwright: 8 };
+    /* ---------- fleets: one instanced fleet per faction and model, rebuilt when a technology raises the Ship's tier ----------
+       A Ship is drawn with the kit's Dart, a Settler with its Tender; a trade convoy is a Skiff and a Ring segment a Ringwright */
+    const MODEL = { ship: 'dart', settler: 'tender', convoy: 'skiff', segment: 'ringwright' };
     const MAX = 90, fleets = {};
     function fleetOf(pid, k) {
-      const tier = SIM.tierOf(s.players[pid], k), key = pid + ':' + k;
+      const tier = k === 'ship' ? SIM.tierOf(s.players[pid], k) : 1, key = pid + ':' + k;
       let f = fleets[key];
       if (!f || f.tier !== tier) {
         if (f) scene.remove(f.f.group);
-        f = fleets[key] = { tier, n: 0, f: K.fleet(SH.bake(k, { tier, color: s.players[pid].color }), MAX) };
+        f = fleets[key] = { tier, n: 0, f: K.fleet(SH.bake(MODEL[k], { tier, color: s.players[pid].color }), MAX) };
         scene.add(f.f.group);
       }
       return f;
@@ -91,19 +92,19 @@
     function pathPoint(from, to, u, lift, out) { out.set(from[0] + (to[0] - from[0]) * u, Math.sin(Math.PI * u) * lift, -(from[1] + (to[1] - from[1]) * u)); return out; }
     function drawFleets(t) {
       for (const k in fleets) fleets[k].n = 0;
-      // at home: each class on its own orbit round the home world
+      // at home: guards on a tight, quick orbit; miners further out and slower, dipping toward the rocks; Settlers between
       s.players.forEach((p, pid) => {
-        const hp = P(SIM.homePos(p, s.t, s), 0, a0);
-        let band = 0;
-        for (const k of SIM.KINDS) {
-          const n = Math.min(CAP[k], p.ships[k] || 0); if (!n) continue;
-          const F = fleetOf(pid, k), r = 1.9 + band * 0.32, w = 0.35 / (1 + band * 0.2); band++;
+        const hp = P(SIM.homePos(p, s.t, s), 0, a0), g = SIM.guards(p);
+        const bands = [['ship', Math.min(24, g), 1.75, 0.5, 0.06], ['settler', Math.min(5, p.ships.settler), 2.25, 0.3, 0.1], ['ship', Math.min(24, p.mine), 2.8, 0.16, 0.32]];
+        bands.forEach(([k, n, r, w, bob], band) => {
+          if (!n) return;
+          const F = fleetOf(pid, k);
           for (let i = 0; i < n; i++) {
-            const a = t * w + (i / n) * Math.PI * 2 + band, y = Math.sin(a * 2 + i) * 0.12;
+            const a = t * w + (i / n) * Math.PI * 2 + band * 1.3, y = Math.sin(a * 3 + i) * bob;
             a1.set(hp.x + Math.cos(a) * r, y, hp.z + Math.sin(a) * r); dir.set(-Math.sin(a), 0, Math.cos(a));
             put(F, a1, dir, SHIP_S);
           }
-        }
+        });
       });
       // on missions: along the transfer arc, or circling the target while they wait or burn
       for (const m of s.missions) {
@@ -116,8 +117,9 @@
           pathPoint(m.from, to, u, 1.6, a0); pathPoint(m.from, to, Math.min(1, u + 0.01), 1.6, a1); dir.subVectors(a1, a0).normalize();
         } else center = P(SIM.worldPos(s.worlds[m.target], s.t), 0, a0);
         let idx = 0;
-        for (const k of SIM.KINDS) {
-          const n = Math.min(CAP[k], m.ships[k] || 0); if (!n) continue;
+        const parts = SIM.KINDS.map((k) => [k, Math.min(30, m.ships[k] || 0)]); if (m.segment) parts.unshift(['segment', 1]);
+        for (const [k, n] of parts) {
+          if (!n) continue;
           const F = fleetOf(pid, k);
           for (let i = 0; i < n; i++, idx++) {
             if (center) { const a = t * 0.8 + idx * 0.7, r = W[m.target].r + 0.9 + (idx % 3) * 0.25; a1.set(center.x + Math.cos(a) * r, 0.3 + Math.sin(idx) * 0.2, center.z + Math.sin(a) * r); dir.set(-Math.sin(a), 0, Math.cos(a)); put(F, a1, dir, SHIP_S); }
@@ -127,7 +129,7 @@
       }
       // convoys: one Skiff per shipment, in the sender's colour
       for (const c of s.convoys) {
-        const F = fleetOf(c.from, 'skiff'), u = Math.min(1, Math.max(0, (s.t - c.t0) / Math.max(1e-6, c.t1 - c.t0)));
+        const F = fleetOf(c.from, 'convoy'), u = Math.min(1, Math.max(0, (s.t - c.t0) / Math.max(1e-6, c.t1 - c.t0)));
         const A = SIM.homePos(s.players[c.from], s.t, s), B = SIM.homePos(s.players[c.to], s.t, s);
         pathPoint(A, B, u, 2.4, a0); pathPoint(A, B, Math.min(1, u + 0.01), 2.4, a1); dir.subVectors(a1, a0).normalize(); put(F, a0, dir, SHIP_S * 1.1);
       }
