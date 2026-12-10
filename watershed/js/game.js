@@ -1,5 +1,5 @@
 /* game.js: Watershed's page. The Inked island as the board, the rules (RULES) underneath, three computer players, and
-   a hand of cards along the bottom: pick a card, then tap (or drag it to) the block or place it goes. Everything you
+   a hand of cards along the bottom: pick a card, then tap (or drag it to) the place or town it goes on. Everything you
    do is a card with a cost and often a reward. A classic script (so the page also opens from file://): index.html
    imports three.js as a module and calls WATERSHED_APP(THREE, { mergeGeometries, OrbitControls }). */
 window.WATERSHED_APP = function (THREE, libs) {
@@ -29,39 +29,51 @@ window.WATERSHED_APP = function (THREE, libs) {
   const costHTML = (c) => [c.g ? amt(c.g, 'h') : '', c.s ? amt(c.s, 's') : ''].filter(Boolean).join(' ') || 'Free';
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
   const KIND = {
-    Claim: { color: '#ffd23e', glyph: 'M5 2h2.2v20H5ZM7.2 3H19l-3.4 4.6L19 12.2H7.2Z' },
+    Settle: { color: '#ffd23e', glyph: 'M5 2h2.2v20H5ZM7.2 3H19l-3.4 4.6L19 12.2H7.2Z' },
     Build: { color: '#ffae5e', glyph: 'M12 2.8 21.5 11h-3v9.5h-13V11h-3Z' },
     Shape: { color: '#6cc0ff', glyph: 'M1.5 20.5 8.5 7l4 6.5 3-4.5 7 11.5Z' },
     Gain: { color: '#8fe07e', glyph: 'star' },
   };
   const metres = (h) => LAND.metres(G.L, h).toLocaleString();
+  // ground as a share of the island: "12%", or "0.8%" for small amounts
+  const pct = (cells) => { const v = (100 * cells) / G.L.nLand; return (v >= 9.95 || v === 0 ? Math.round(v) : v.toFixed(1)) + '%'; };
+  const levelName = (t) => (t.home ? 'home ' : '') + R.LEVELS[t.level].name.toLowerCase();
 
   /* ---------- game state ---------- */
-  let G = null, runId = 0, busy = false, sel = null, pending = null, hoverScreen = null, focusPt = null, focusPlot = -1, tapped = null;
+  let G = null, runId = 0, busy = false, sel = null, pending = null, hoverScreen = null, focusPt = null, focusKey = '', tapped = null;
   let labels = [], drag = null, ghost = null, suppressClick = false;
-  const keyOf = (ref) => (ref === 'stake' ? 'stake' : G.players[ME].hand[ref]);
+  const keyOf = (ref) => (ref === 'outpost' ? 'outpost' : G.players[ME].hand[ref]);
   const myTurn = () => G && !G.over && R.current(G) === ME;
-  function blockName(p) { const g = G.regions[p.region], k = g.plots.indexOf(p.id); return g.plots.length > 1 ? `${g.name} ${k + 1}` : g.name; }
-  const plotAtPt = (pt) => { const { p } = R.plotAt(G, pt.x, pt.z); return p; };
-  const targetFor = (key, pt) => { const c = R.CARDS[key]; if (c.target === 'plot') { const p = plotAtPt(pt); return p ? p.id : -1; } return c.target === 'point' ? { x: pt.x, z: pt.z } : null; };
-  // the blocks a card can go on (for shape cards: ground you may move)
-  function targets(key) {
-    const c = R.CARDS[key];
-    if (c.target === 'plot') return G.plots.filter((p) => R.check(G, ME, key, p.id).ok).map((p) => p.id);
-    if (c.target === 'point') return G.plots.filter((p) => !p.locked && p.land > 0 && (p.owner === ME || [...p.adj].some((a) => G.plots[a].owner === ME))).map((p) => p.id);
-    return [];
+  const cellAt = (pt) => (pt ? LAND.cellAt(G.L, pt.x, pt.z) : -1);
+  const regionName = (cell) => { const r = cell >= 0 ? G.region[cell] : -1; return r >= 0 ? G.regions[r].name : 'the shallows'; };
+  const townAt = (pt) => { const c = cellAt(pt); return c >= 0 ? R.townNear(G, c, 6) : null; };
+  const targetFor = (key, pt) => { const c = R.CARDS[key]; if (c.target === 'town') { const t = townAt(pt); return t ? t.id : -1; } return c.target === 'spot' ? { x: pt.x, z: pt.z } : null; };
+  // where a card can go: one byte per cell (lit on the map), and for town cards the towns themselves. Cached per game state.
+  const stamp = () => `${G.log.length}|${G.L.ver}|${G.round}|${G.turn}`;
+  let maskCache = { key: '' };
+  function maskOf(key) {
+    const k = key + '|' + stamp(); if (maskCache.key === k) return maskCache;
+    const c = R.CARDS[key], L = G.L, n = L.N * L.N, mask = new Uint8Array(n);
+    let any = false, towns = null;
+    if (c.target === 'spot') { for (let i = 0; i < n; i++) if (!L.sea[i] && R.check(G, ME, key, i, true).ok) { mask[i] = 1; any = true; } }
+    else if (c.target === 'town') {
+      towns = G.towns.filter((t) => R.check(G, ME, key, t.id, true).ok).map((t) => t.id); any = towns.length > 0;
+      const set = new Set(towns); for (let i = 0; i < n; i++) if (set.has(G.from[i])) mask[i] = 1;
+    }
+    return (maskCache = { key: k, mask, any, towns });
   }
   const NONE = {
-    stake: 'No empty block next to your land.', pioneer: 'No empty blocks are left.', beacon: 'No empty block has a named peak.',
-    seize: 'No rival block next to yours can be taken.', fence: 'All your blocks are locked.', mill: 'None of your free blocks has a river.',
-    quarry: 'None of your free blocks has bare rock.', monument: 'Every block of yours already has a building.',
+    outpost: 'No room near your ground: towns need space between them.', pioneer: 'No wild ground is left with room for a town.',
+    beacon: 'Every named peak is held by a rival or too close to a town.', grow: 'All your towns are cities.', wall: 'All your towns are walled.',
+    seize: 'No rival outpost meets your ground.', mill: 'No river on your ground has room for a mill.',
+    quarry: 'No bare rock on your ground has room for a quarry.', monument: 'No room for a monument on your ground.',
   };
   function cardState(key) {
     if (!G || G.over) return { ok: false, why: 'The game is over.' };
     if (!myTurn()) return { ok: false, why: 'Wait for your turn.' };
     const c = R.CARDS[key], v = R.check(G, ME, key, undefined);
-    if (!v.ok && v.why !== 'Choose a block.' && v.why !== 'Choose a place.') return v;
-    if (c.target && !targets(key).length) return { ok: false, why: NONE[key] || 'No ground near you can move.' };
+    if (!v.ok && v.why !== 'Choose a place.' && v.why !== 'Choose a town.') return v;
+    if (c.target && !maskOf(key).any) return { ok: false, why: NONE[key] || 'No ground near you can move.' };
     return { ok: true };
   }
 
@@ -70,17 +82,17 @@ window.WATERSHED_APP = function (THREE, libs) {
     $('#season').textContent = G.over ? 'Final scores' : `Season ${G.round} of ${G.rounds}`;
     const st = R.standing(G), cur = G.over ? -1 : R.current(G);
     $('#rows').innerHTML = G.players.map((P, k) => {
-      const inc = R.income(G, k);
+      const inc = R.income(G, k), nt = R.townsOf(G, k).length;
       return `<div class="prow${k === cur ? ' now' : ''}" data-p="${k}"><i class="dot" style="--c:${P.color}"></i><span>${esc(P.name)}${k === cur && P.cpu ? ' <span class="think">is playing…</span>' : ''}</span>`
         + `<span class="pts" title="${P.p} points; +${st.pts[k]} at the end of this season">${amt(P.p, 'p')}<small>+${st.pts[k]}</small></span>`
-        + `<span class="res"><span title="Harvest now, and +${inc.g} each season">${amt(P.g, 'h')}</span><span title="Stone now, and +${inc.s} each season">${amt(P.s, 's')}</span><span>${plural(st.blocks[k], 'block')}</span></span></div>`;
+        + `<span class="res"><span title="Harvest now, and +${inc.g} each season">${amt(P.g, 'h')}</span><span title="Stone now, and +${inc.s} each season">${amt(P.s, 's')}</span><span title="${plural(nt, 'town')}, holding ${pct(st.land[k])} of the island">${pct(st.land[k])} land</span></span></div>`;
     }).join('');
   }
   function cardHTML(ref, key, st) {
     const c = R.CARDS[key], k = KIND[c.kind], r = c.reward || {}, extra = myTurn() ? R.surcharge(G) : 0, cost = R.costOf(G, key, ME);
-    const grow = R.GROWS[key] ? Math.floor(R.standing(G).blocks[ME] / R.GROW) : 0;
+    const nt = R.townsOf(G, ME).length, grow = R.GROWS[key] ? Math.floor((nt - 1) / R.GROW) : 0;
     const pay = [r.p ? `+${amt(r.p, 'p')}` : '', r.g ? `+${amt(r.g, 'h')}` : '', r.s ? `+${amt(r.s, 's')}` : '', r.cards ? `draw ${r.cards}` : ''].filter(Boolean).join(' ');
-    const foot = [grow ? `+${grow} harvest for your ${R.standing(G).blocks[ME]} blocks` : '', key === 'stake' ? 'Always in your hand' : pay ? `Pays back ${pay}` : ''].filter(Boolean).join(' · ');
+    const foot = [grow ? `+${grow} harvest for your ${nt} towns` : '', key === 'outpost' ? 'Always in your hand' : pay ? `Pays back ${pay}` : ''].filter(Boolean).join(' · ');
     return `<button class="gcard${st.ok ? '' : ' off'}" data-ref="${ref}" aria-pressed="${!!sel && sel.ref === ref}" style="--kc:${k.color}">`
       + `<div class="band">${AK.glyph(k.glyph)}<span>${c.kind}</span><em${extra ? ' class="extra" title="Extra card: costs more"' : ''}>${costHTML(cost)}</em></div><b>${esc(c.name)}</b><p>${esc(c.text)}</p>`
       + `${st.ok ? '' : `<small class="why">${esc(st.why)}</small>`}${foot ? `<small class="cf">${foot}</small>` : ''}</button>`;
@@ -91,11 +103,11 @@ window.WATERSHED_APP = function (THREE, libs) {
     $('#me').innerHTML = `<div class="big"><span title="Harvest (you can store ${R.STORE})"${full(P.g)}>${amt(P.g, 'h')}</span><span title="Stone (you can store ${R.STORE})"${full(P.s)}>${amt(P.s, 's')}</span></div>`
       + `<div class="plays">Cards ${'<i class="used"></i>'.repeat(Math.min(n, R.PLAYS))}${'<i></i>'.repeat(Math.max(0, R.PLAYS - n))}${x && n < R.MAX_PLAYS ? ` <span class="xtra">next +${amt(x, 'h')} +${amt(x, 's')}</span>` : ''}</div>`
       + `<div class="plays inc">Each season +${amt(inc.g, 'h')} +${amt(inc.s, 's')} · store ${R.STORE}</div>`;
-    const refs = ['stake'].concat(P.hand.map((k, i) => i));
+    const refs = ['outpost'].concat(P.hand.map((k, i) => i));
     $('#hand').innerHTML = refs.map((ref) => { const key = keyOf(ref); return cardHTML(ref, key, cardState(key)); }).join('');
     const any = myTurn() && refs.some((ref) => cardState(keyOf(ref)).ok);
     const end = $('#end'); end.disabled = !myTurn() || busy; end.classList.toggle('ready', myTurn() && !busy && (!any || G.plays >= R.PLAYS));
-    $('#toss').disabled = !myTurn() || busy || !sel || sel.ref === 'stake' || G.tossed;
+    $('#toss').disabled = !myTurn() || busy || !sel || sel.ref === 'outpost' || G.tossed;
     $('#toss').textContent = G.tossed && myTurn() ? 'Tossed' : 'Toss card';
   }
   function hint() {
@@ -106,55 +118,81 @@ window.WATERSHED_APP = function (THREE, libs) {
     else if (!sel && G.plays >= R.MAX_PLAYS) h = `That's the most cards in one turn. Press <b>End turn</b>.`;
     else if (!sel && G.plays >= R.PLAYS) { const x = R.surcharge(G); h = `You can keep going: your next card costs <b>${x} harvest and ${x} stone more</b> than it says. Or press <b>End turn</b>.`; }
     else if (!sel) {
-      const n = R.PLAYS - G.plays, stake = cardState('stake').ok;
-      h = `Your turn: ${plural(n, 'card')} at normal cost. Pick a card, then tap where it goes${stake ? '. <b>Stake</b> claims an empty block next to yours' : ''}.`;
+      const n = R.PLAYS - G.plays, op = cardState('outpost').ok;
+      h = `Your turn: ${plural(n, 'card')} at normal cost. Pick a card, then tap where it goes${op ? '. <b>Outpost</b> founds a town on your ground or just past its edge' : ''}.`;
     } else {
-      const c = R.CARDS[sel.key], touch = !matchMedia('(hover: hover)').matches;
-      if (c.target === 'plot') h = pending ? `Tap the same block again to play <b>${esc(c.name)}</b> there.` : `Tap a <b>lit block</b> to play ${esc(c.name)}${touch ? '' : ', or drag the card onto it'}. Tap the card again to put it back.`;
-      else if (c.target === 'point') h = pending ? `Tap the same place again to play <b>${esc(c.name)}</b> there.` : `Tap the ground in or next to your land: the ring shows what ${esc(c.name)} moves. Rivers and summits follow the new ground.`;
+      const c = R.CARDS[sel.key], touch = !matchMedia('(hover: hover)').matches, drag = touch ? '' : ', or drag the card there';
+      if (pending) h = `Tap the same ${c.target === 'town' ? 'town' : 'place'} again to play <b>${esc(c.name)}</b> there.`;
+      else if (c.target === 'town') h = `Tap a <b>ringed town</b> to play ${esc(c.name)}${drag}. The white line shows the ground it would win. Tap the card again to put it back.`;
+      else if (R.SETTLE[sel.key]) h = `Tap a <b>lit place</b>${drag}. The white line shows the ground the new outpost would win. Tap the card again to put it back.`;
+      else if (c.kind === 'Build') h = `Tap a <b>lit place</b> on your ground to build${drag}. A building pays whoever holds its ground.`;
+      else if (c.brush) h = `Tap the ground in or next to yours: the ring shows what ${esc(c.name)} moves. Rivers, lakes and borders follow the new ground.`;
       else h = `Tap <b>${esc(c.name)}</b> again to play it.`;
     }
     $('#hint').innerHTML = h;
   }
   function renderAll() { if (!G) return; renderScore(); renderTray(); hint(); updateFocus(true); layoutVars(); }
 
-  /* ---------- the block card (hover, or tap on a touch screen) ---------- */
-  function infoHTML(p, pt) {
-    const L = G.L, y = R.plotYield(p), own = p.owner >= 0 ? G.players[p.owner] : null, st = R.standing(G);
-    const tags = [p.home ? 'home' : '', p.locked && !p.home ? 'locked' : '', p.build && p.build !== 'home' ? `${R.CARDS[p.build].name.toLowerCase()}` : ''].filter(Boolean);
-    let html = `<b class="t">${esc(blockName(p))}</b><div class="k">${own ? `Held by ${p.owner === ME ? 'you' : esc(own.name)}` : p.land < 15 ? 'Under water' : 'Empty block'}${tags.length ? ' · ' + esc(tags.join(', ')) : ''}</div>`;
-    html += `<div class="yl"><span>${amt(y.g, 'h')}</span><span>${amt(y.s, 's')}</span><span class="k" style="font-size:12px">each season</span></div>`;
-    const from = [p.river >= 3 ? 'a river' : '', p.rock >= 6 ? 'bare rock' : '', p.top >= 0 ? `ground up to ${metres(L.h[p.top])} m` : '', p.lake ? 'a lake' : ''].filter(Boolean);
-    if (from.length) html += `<div class="more">Has ${esc(from.join(', '))}.</div>`;
-    const g = G.regions[p.region], counts = G.players.map((P, k) => g.plots.filter((id) => G.plots[id].owner === k).length), lead = st.lead[p.region];
-    html += `<div class="sub"><b>${esc(g.name)}</b>: ${plural(g.plots.length, 'block')}. ${lead >= 0 ? `${lead === ME ? 'You lead' : esc(G.players[lead].name) + ' leads'} it with ${counts[lead]} (+${R.LEAD} a season).` : counts.some((v) => v) ? 'Nobody leads it: a tie.' : 'Nobody holds any of it yet.'}`;
-    if (G.summit[p.region] === p.id) html += ` <b>This block has its summit</b> (${metres(L.h[p.top])} m): +${R.SUMMIT} a season to whoever holds it.`;
-    if (p.peak) html += ` Named peak: ${esc(p.peak.name)} (Beacon can claim it).`;
-    html += '</div>';
+  /* ---------- the place card (hover, or tap on a touch screen) ---------- */
+  function infoHTML(i, pt) {
+    const L = G.L, o = G.owner[i], t = G.from[i] >= 0 ? G.towns[G.from[i]] : null, st = R.standing(G);
+    const lake = L.lake[i] >= 0 ? L.lakes[L.lake[i]] : null;
+    let html = `<b class="t">${esc(lake ? lake.name : regionName(i))}</b>`;
+    html += `<div class="k">${o >= 0 ? `${o === ME ? 'Your' : esc(G.players[o].name) + '’s'} ground, from ${esc(t.name)} (${levelName(t)}${t.walled ? ', walled' : ''})` : lake ? 'A lake: nobody spreads across it' : 'Wild ground'}</div>`;
+    if (!lake) {
+      const good = [G.cg[i] >= 0.6 ? 'harvest' : '', G.cs[i] >= 0.5 ? 'stone' : ''].filter(Boolean);
+      html += `<div class="more">${esc(LAND.BIOMES[L.biome[i]])}${L.riverOf[i] >= 0 ? ' by a river' : ''}, ${metres(L.h[i])} m. ${good.length ? `Good for ${good.join(' and ')}.` : 'Makes little.'}</div>`;
+    }
+    const b = G.builds.find((x) => Math.hypot((x.cell % L.N) - (i % L.N), ((x.cell / L.N) | 0) - ((i / L.N) | 0)) < 2);
+    if (b) { const y = R.buildYield(G, b); html += `<div class="more">A ${R.CARDS[b.kind].name.toLowerCase()}${y.g ? `: +${y.g} harvest a season` : y.s ? `: +${y.s} stone a season` : ''} to whoever holds its ground.</div>`; }
+    const r = G.region[i];
+    if (r >= 0) {
+      const g = G.regions[r], sh = st.share[r], lead = st.lead[r];
+      const who = G.players.map((P, k) => [k, sh[k]]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<i class="dot" style="--c:${G.players[k].color}"></i>${k === ME ? 'you' : esc(G.players[k].name)} ${Math.round((100 * v) / g.land)}%`).join(' ');
+      html += `<div class="sub"><b>${esc(g.name)}</b>: ${who || 'nobody holds any of it yet'}. ${lead >= 0 ? `${lead === ME ? 'You lead' : esc(G.players[lead].name) + ' leads'} it (+${R.leadPts(G)} a season).` : 'To lead it, hold the most of it and at least a third.'}`;
+      const sc = g.summit;
+      if (sc >= 0) { const so = G.owner[sc]; html += ` Summit ${metres(L.h[sc])} m: ${so >= 0 ? `held by ${so === ME ? 'you' : esc(G.players[so].name)}` : 'nobody holds it'} (+${R.SUMMIT} a season).`; }
+      html += '</div>';
+    }
     if (sel && R.CARDS[sel.key].target) {
-      const c = R.CARDS[sel.key], t = c.target === 'plot' ? p.id : { x: pt.x, z: pt.z }, v = R.check(G, ME, sel.key, t);
-      html += `<div class="verdict ${v.ok ? 'good' : 'bad'}">${esc(c.name)}: ${v.ok ? (matchMedia('(hover: hover)').matches ? 'click to play it here.' : pending ? 'tap again to play it here.' : 'tap to choose this spot.') : esc(v.why)}</div>`;
+      const c = R.CARDS[sel.key], tg = targetFor(sel.key, pt), v = R.check(G, ME, sel.key, tg);
+      let gain = '';
+      if (v.ok && (c.target === 'town' || R.SETTLE[sel.key])) {
+        const gs = R.gains(G, ME, sel.key, tg), from = G.players.map(() => 0); let wild = 0;
+        for (const x of gs) { if (x.from >= 0) from[x.from]++; else wild++; }
+        const parts = [wild ? `${pct(wild)} wild` : ''].concat(from.map((v, k) => (v && k !== ME ? `${pct(v)} from ${esc(G.players[k].name)}` : ''))).filter(Boolean);
+        gain = gs.length ? ` Wins ${pct(gs.length)} of the island${parts.length ? ` (${parts.join(', ')})` : ''}.` : ' Wins no new ground.';
+      }
+      html += `<div class="verdict ${v.ok ? 'good' : 'bad'}">${esc(c.name)}: ${v.ok ? (matchMedia('(hover: hover)').matches ? 'click to play it here.' : pending ? 'tap again to play it here.' : 'tap to choose this spot.') + gain : esc(v.why)}</div>`;
     }
     return html;
   }
   let lastInfo = '';
   function updateFocus(force) {
-    const pt = focusPt, p = pt ? plotAtPt(pt) : null, id = p ? p.id : -1, c = sel ? R.CARDS[sel.key] : null;
-    if (!force && id === focusPlot && !(c && c.target === 'point')) return;
-    focusPlot = id;
+    const pt = focusPt, cell = cellAt(pt), c = sel ? R.CARDS[sel.key] : null;
+    const tg = c && c.target && pt ? targetFor(sel.key, pt) : null;
+    const key = `${cell}|${sel ? sel.ref : ''}|${c && c.target === 'town' ? tg : ''}|${pending ? 1 : 0}`;
+    if (!force && key === focusKey && !(c && c.brush)) return;
+    focusKey = key;
     const el = $('#info');
-    if (p && G.L.sea[LAND.cellAt(G.L, pt.x, pt.z)]) { el.classList.add('hide'); lastInfo = ''; }
-    else if (p) { const h = infoHTML(p, pt); if (h !== lastInfo) { el.innerHTML = h; lastInfo = h; } el.classList.remove('hide'); }
+    if (cell >= 0 && !G.L.sea[cell]) { const h = infoHTML(cell, pt); if (h !== lastInfo) { el.innerHTML = h; lastInfo = h; } el.classList.remove('hide'); }
     else { el.classList.add('hide'); lastInfo = ''; }
     if (c && c.target && myTurn() && !busy) {
-      const t = c.target === 'plot' ? id : pt ? { x: pt.x, z: pt.z } : null, ok = t != null && t !== -1 && R.check(G, ME, sel.key, t).ok;
-      const ids = targets(sel.key); board.candidates(ids);
-      board.highlight(ids, c.target === 'plot' && id >= 0 ? id : null, ok);
-      if (c.target === 'point' && pt) board.ring(pt.x, pt.z, c.brush[1], ok); else board.ring(null);
-    } else { board.candidates(null); board.highlight(null); board.ring(null); }
+      const m = maskOf(sel.key); board.candidates(m.mask, m.key);
+      const ok = tg != null && tg !== -1 && R.check(G, ME, sel.key, tg).ok, o = { ok };
+      if (c.target === 'town') { o.towns = m.towns; o.hot = tg >= 0 ? tg : null; if (ok) o.gain = R.gains(G, ME, sel.key, tg).map((x) => x.cell); }
+      else if (pt && !G.L.sea[cell]) {
+        if (R.SETTLE[sel.key]) {
+          const sc = R.settleCell(G, sel.key, cell);
+          if (sc >= 0) { const [x, z] = LAND.toWorld(G.L, sc % G.L.N, (sc / G.L.N) | 0); o.ring = { x, z, r: 1.2 }; } else o.ring = { x: pt.x, z: pt.z, r: 1.2 };
+          if (ok) o.gain = R.gains(G, ME, sel.key, tg).map((x) => x.cell);
+        } else o.ring = { x: pt.x, z: pt.z, r: c.brush ? c.brush[1] : 1.2 };
+      }
+      board.preview(o);
+    } else { board.candidates(null); board.preview(null); }
   }
 
-  /* ---------- names on the map: regions (with who leads them), summits, named peaks ---------- */
+  /* ---------- names on the map: regions (with who leads them), summits, named peaks, towns ---------- */
   const TRI = (c) => `<svg viewBox="0 0 17 15"><path d="M8.5 1.5 15.5 13.5h-14Z" fill="${c}" stroke="#0e0a16" stroke-width="2" stroke-linejoin="round"/></svg>`;
   function buildLabels() {
     const box = $('#labels'), L = G.L, N = L.N, st = R.standing(G); box.textContent = ''; labels = [];
@@ -164,12 +202,13 @@ window.WATERSHED_APP = function (THREE, libs) {
       labels.push({ el, kind, x, z, pri, lift, w: el.offsetWidth, h: el.offsetHeight, shown: true });
     };
     G.regions.forEach((g, r) => {
-      if (!g.plots.length) return;
+      if (!g.land) return;
       const lead = st.lead[r];
       add('region', g.label, `${esc(g.name)}${lead >= 0 ? `<i style="--c:${G.players[lead].color}" title="${esc(G.players[lead].name)} leads"></i>` : ''}`, 0, 2.2);
-      const s = G.summit[r]; if (s >= 0) { const p = G.plots[s]; add('sum', p.top, TRI(p.owner >= 0 ? G.players[p.owner].color : '#ffffff'), 1, 0.7); }
+      if (g.summit >= 0) { const o = G.owner[g.summit]; add('sum', g.summit, TRI(o >= 0 ? G.players[o].color : '#ffffff'), 1, 0.7, `Summit of ${g.name}`); }
     });
     for (const pk of L.peaks) add('peak', pk.cell, esc(pk.name), 2, 3.3);
+    for (const t of G.towns) add('town', t.cell, esc(t.name), 3, -0.6);
     labels.sort((a, b) => a.pri - b.pri);
   }
   const placed = [];
@@ -177,7 +216,7 @@ window.WATERSHED_APP = function (THREE, libs) {
     const W = innerWidth, H = innerHeight; placed.length = 0;
     for (const l of labels) {
       const p = S.toScreen([l.x, ink.heightAt(l.x, l.z) + l.lift, l.z]);
-      const x = p.x - l.w / 2, top = p.y - (l.kind === 'region' ? l.h / 2 : l.h);
+      const x = p.x - l.w / 2, top = p.y - (l.kind === 'region' ? l.h / 2 : l.kind === 'town' ? 0 : l.h);
       let ok = p.on && x > -l.w && x < W && top > -l.h && top < H;
       if (ok) for (const q of placed) if (x < q[2] && x + l.w > q[0] && top < q[3] && top + l.h > q[1]) { ok = false; break; }
       if (ok) placed.push([x - 3, top - 2, x + l.w + 3, top + l.h + 2]);
@@ -188,26 +227,27 @@ window.WATERSHED_APP = function (THREE, libs) {
 
   /* ---------- playing a card, and showing what it did ---------- */
   function worldOf(ev) {
-    const c = R.CARDS[ev.key];
-    if (c.target === 'plot') { const p = G.plots[ev.target], [x, z] = LAND.toWorld(G.L, p.cx, p.cy); return [x, ink.heightAt(x, z) + 2, z]; }
-    if (c.target === 'point') return [ev.target.x, ink.heightAt(ev.target.x, ev.target.z) + 2, ev.target.z];
-    return null;
+    if (ev.cell == null || ev.cell < 0) return null;
+    const N = G.L.N, [x, z] = R.CARDS[ev.key].brush ? [ev.target.x, ev.target.z] : LAND.toWorld(G.L, ev.cell % N, (ev.cell / N) | 0);
+    return [x, ink.heightAt(x, z) + 2.5, z];
   }
   function floatAtWorld(w, text, kind) { const s = S.toScreen(w); if (s.on) AK.floatText(s.x, s.y, text, kind); }
   function floatAtRow(pi, text, kind) { const el = document.querySelector(`.prow[data-p="${pi}"]`); if (!el) return; const r = el.getBoundingClientRect(); AK.floatText(r.right - 30, r.top + r.height / 2, text, kind); }
   function rewardWords(r) { return [r.p ? `+${plural(r.p, 'point')}` : '', r.g ? `+${r.g} harvest` : '', r.s ? `+${r.s} stone` : '', r.cards ? `+${r.cards} cards` : ''].filter(Boolean).join(', '); }
+  const whoName = (pi, cap) => (pi === ME ? (cap ? 'You' : 'you') : G.players[pi].name);
   function describe(ev) {
-    const c = R.CARDS[ev.key], who = ev.pi === ME ? 'You' : G.players[ev.pi].name, r = rewardWords(ev.reward || {});
-    let t;
-    if (c.target === 'plot') {
-      const nm = blockName(G.plots[ev.target]);
-      if (ev.key === 'seize') t = `${who} took ${nm} from ${ev.from === ME ? 'you' : G.players[ev.from].name}`;
-      else if (ev.key === 'fence') t = `${who} fenced ${nm}: it is locked now`;
-      else if (c.kind === 'Build') t = `${who} built a ${c.name.toLowerCase()} on ${nm}`;
-      else t = `${who} claimed ${nm}${ev.key === 'stake' ? '' : ` with ${c.name}`}`;
-    } else if (c.target === 'point') { const p = plotAtPt(ev.target); t = `${who} played ${c.name}${p ? ` in ${blockName(p)}` : ''}`; }
-    else t = `${who} played ${c.name}`;
-    return t + (r ? ` (${r})` : '') + '.';
+    const c = R.CARDS[ev.key], who = whoName(ev.pi, true), r = rewardWords(ev.reward || {}), t = ev.town != null ? G.towns[ev.town] : null;
+    const won = ev.land1[ev.pi] - ev.land0[ev.pi];
+    let s;
+    if (R.SETTLE[ev.key]) s = `${who} founded ${t.name}${ev.key === 'outpost' ? '' : ` with ${c.name}`} in ${regionName(t.cell)}`;
+    else if (ev.key === 'grow') s = `${who} grew ${t.name} into a ${R.LEVELS[t.level].name.toLowerCase()}`;
+    else if (ev.key === 'wall') s = `${who} walled ${t.name}`;
+    else if (ev.key === 'seize') s = `${who} took ${t.name} from ${whoName(ev.from)}`;
+    else if (c.kind === 'Build') s = `${who} built a ${c.name.toLowerCase()} in ${regionName(ev.cell)}`;
+    else if (c.brush) s = `${who} played ${c.name} in ${regionName(ev.cell)}`;
+    else s = `${who} played ${c.name}`;
+    if (won > 0 && (c.target === 'town' || R.SETTLE[ev.key] || c.brush)) s += `, winning ${pct(won)} of the island`;
+    return s + (r ? ` (${r})` : '') + '.';
   }
   // a shape card: the ground rises or sinks over a moment, then rivers, lakes and borders are redrawn
   function animateGround(before, token) {
@@ -226,24 +266,27 @@ window.WATERSHED_APP = function (THREE, libs) {
     });
   }
   async function playAndShow(pi, ref, target, token) {
-    const sum0 = G.summit.map((s) => (s >= 0 ? G.plots[s].owner : -1)), sumBlock = G.summit.slice(), inc0 = R.income(G, ME), lead0 = R.standing(G).lead;
+    const st0 = R.standing(G), inc0 = R.income(G, ME), sumCell0 = G.regions.map((g) => g.summit);
     const res = R.play(G, pi, ref, target); if (!res.ok) return res;
     const ev = res.ev, c = R.CARDS[ev.key];
-    if (c.target === 'point') { await animateGround(ev.before, token); if (token !== runId) return res; ink.build(G.L, false); }
+    if (c.brush) { await animateGround(ev.before, token); if (token !== runId) return res; ink.build(G.L, false); }
     board.refresh(G); buildLabels(); renderAll();
     const w = worldOf(ev), r = rewardWords(ev.reward || {});
-    if (w) floatAtWorld(w, c.name + (r ? ` ${r}` : ''), pi === ME ? 'good' : ev.key === 'seize' && ev.from === ME ? 'bad' : '');
+    const hurt = pi !== ME && ev.land1[ME] < ev.land0[ME];
+    if (w) floatAtWorld(w, c.name + (r ? ` ${r}` : ''), pi === ME ? 'good' : hurt ? 'bad' : '');
     else floatAtRow(pi, `${c.name}: ${r}`, pi === ME ? 'good' : '');
-    if (pi !== ME) AK.toast(describe(ev), ev.key === 'seize' && ev.from === ME ? 'bad' : '', 5000);
-    // what moved because of it: summits that changed hands, regions that changed leader, and your income
-    G.summit.forEach((s, k) => {
-      const o = s >= 0 ? G.plots[s].owner : -1;
-      if (s !== sumBlock[k] && c.target === 'point') AK.toast(`The summit of ${G.regions[k].name} moved to ${blockName(G.plots[s])}${o >= 0 ? `, held by ${o === ME ? 'you' : G.players[o].name}` : ''}.`, o === ME ? 'good' : sum0[k] === ME ? 'bad' : '', 6000);
+    if (pi !== ME) AK.toast(describe(ev) + (hurt ? ` You lost ${pct(ev.land0[ME] - ev.land1[ME])} of the island.` : ''), hurt ? 'bad' : '', 5000);
+    // what moved because of it: summits that changed hands or moved, regions that changed leader, and your income
+    const st1 = R.standing(G);
+    G.regions.forEach((g, k) => {
+      const o0 = st0.summit[k], o1 = st1.summit[k];
+      if (o0 !== o1 && (o0 === ME || o1 === ME)) AK.toast(o1 === ME ? `You hold the summit of ${g.name} now (+${R.SUMMIT} a season).` : `You lost the summit of ${g.name}${o1 >= 0 ? ` to ${G.players[o1].name}` : ''}.`, o1 === ME ? 'good' : 'bad', 6000);
+      else if (c.brush && g.summit !== sumCell0[k]) AK.toast(`The summit of ${g.name} moved${o1 >= 0 ? `: ${whoName(o1)} hold${o1 === ME ? '' : 's'} it` : ''}.`, '', 5000);
+      const l0 = st0.lead[k], l1 = st1.lead[k];
+      if (l0 !== l1 && (l1 === ME || l0 === ME)) AK.toast(l1 === ME ? `You lead ${g.name} now (+${R.leadPts(G)} a season).` : `You no longer lead ${g.name}.`, l1 === ME ? 'good' : 'bad', 6000);
     });
-    const lead1 = R.standing(G).lead;
-    lead1.forEach((l, k) => { if (l !== lead0[k] && (l === ME || lead0[k] === ME)) AK.toast(l === ME ? `You lead ${G.regions[k].name} now (+${R.LEAD} a season).` : `You no longer lead ${G.regions[k].name}.`, l === ME ? 'good' : 'bad', 6000); });
     const inc1 = R.income(G, ME);
-    if (c.target === 'point' && (inc1.g !== inc0.g || inc1.s !== inc0.s)) AK.toast(`Your land now makes ${inc1.g} harvest and ${inc1.s} stone a season (was ${inc0.g} and ${inc0.s}).`, inc1.g + inc1.s >= inc0.g + inc0.s ? 'good' : 'bad', 6000);
+    if (pi === ME && (inc1.g !== inc0.g || inc1.s !== inc0.s)) AK.toast(`Your ground now makes ${inc1.g} harvest and ${inc1.s} stone a season (was ${inc0.g} and ${inc0.s}).`, inc1.g + inc1.s >= inc0.g + inc0.s ? 'good' : 'bad', 5000);
     return res;
   }
   async function tryPlay(ref, target) {
@@ -281,7 +324,8 @@ window.WATERSHED_APP = function (THREE, libs) {
     const me = rep.players[ME], leads = rep.lead.filter((v) => v === ME).length, sums = rep.summit.filter((v) => v === ME).length;
     const over = [me.lostG ? `${me.lostG} harvest` : '', me.lostS ? `${me.lostS} stone` : ''].filter(Boolean).join(' and ');
     const sold = over ? ` Your stores were full: ${over} ${me.sold ? `sold for ${plural(me.sold, 'point')}` : `didn't fit (${R.SELL} sell for a point)`}.` : '';
-    AK.toast(`End of season ${rep.round}. You lead ${plural(leads, 'region')} and hold ${plural(sums, 'summit')}. Your land made ${me.g} harvest and ${me.s} stone.${sold} +${plural(me.p, 'point')} in all.`, 'good', 8000);
+    const next = G.over ? '' : rep.round === 3 || rep.round === 7 ? ` Leading a region is worth ${R.leadPts(G)} a season from now on.` : '';
+    AK.toast(`End of season ${rep.round}. You lead ${plural(leads, 'region')} and hold ${plural(sums, 'summit')}. Your ground made ${me.g} harvest and ${me.s} stone.${sold} +${plural(me.p, 'point')} in all.${next}`, 'good', 8000);
     await sleep(1700); void token;
   }
   async function humanEnd() {
@@ -305,15 +349,16 @@ window.WATERSHED_APP = function (THREE, libs) {
     if (sel && sel.ref === ref) { if (!R.CARDS[key].target) { tryPlay(ref, null); return; } select(null); return; }
     select(ref);
   }
+  const refOf = (b) => (b.dataset.ref === 'outpost' ? 'outpost' : +b.dataset.ref);
   const hand = $('#hand'), view = $('#view');
   hand.addEventListener('click', (e) => {
     const b = e.target.closest('.gcard'); if (!b || suppressClick) return;
-    const ref = b.dataset.ref === 'stake' ? 'stake' : +b.dataset.ref; clickCard(ref);
+    clickCard(refOf(b));
   });
   // drag a card onto the map
   hand.addEventListener('pointerdown', (e) => {
     const b = e.target.closest('.gcard'); if (!b || busy || !myTurn()) return;
-    drag = { ref: b.dataset.ref === 'stake' ? 'stake' : +b.dataset.ref, x: e.clientX, y: e.clientY, el: b, on: false, id: e.pointerId };
+    drag = { ref: refOf(b), x: e.clientX, y: e.clientY, el: b, on: false, id: e.pointerId };
   });
   addEventListener('pointermove', (e) => {
     if (!drag || e.pointerId !== drag.id) return;
@@ -337,7 +382,7 @@ window.WATERSHED_APP = function (THREE, libs) {
     if (e.pointerType !== 'mouse') hoverScreen = null;
   };
   addEventListener('pointerup', dropEnd); addEventListener('pointercancel', dropEnd);
-  // taps on the island: with no card chosen they show the block card; with one they play it (twice on a touch screen)
+  // taps on the island: with no card chosen they show the place card; with one they play it (twice on a touch screen)
   const ptrs = new Set(); let down = null;
   view.addEventListener('pointerdown', (e) => { ptrs.add(e.pointerId); down = ptrs.size === 1 ? { x: e.clientX, y: e.clientY, t: performance.now() } : null; });
   view.addEventListener('pointermove', (e) => { if (e.pointerType === 'mouse' && !drag) hoverScreen = { x: e.clientX, y: e.clientY }; });
@@ -357,16 +402,16 @@ window.WATERSHED_APP = function (THREE, libs) {
     const c = R.CARDS[sel.key]; if (!c.target) return;
     const target = targetFor(sel.key, pt);
     if (!mouse) {
-      const same = pending && (c.target === 'plot' ? pending.target === target : Math.hypot(pending.target.x - pt.x, pending.target.z - pt.z) < c.brush[1] * 0.6);
+      const same = pending && (c.target === 'town' ? pending.target === target : Math.hypot(pending.target.x - pt.x, pending.target.z - pt.z) < (c.brush ? c.brush[1] * 0.6 : 1.6));
       if (!same) { pending = { target, pt }; tapped = pt; hint(); updateFocus(true); return; }
     }
-    const t = !mouse && c.target === 'point' ? pending.target : target;
+    const t = !mouse ? pending.target : target;
     pending = null; tapped = null;
     tryPlay(sel.ref, t);
   }
   $('#end').onclick = humanEnd;
   $('#toss').onclick = () => {
-    if (!sel || sel.ref === 'stake') return;
+    if (!sel || sel.ref === 'outpost') return;
     const name = R.CARDS[sel.key].name, r = R.toss(G, ME, sel.ref);
     if (!r.ok) { AK.toast(r.why, 'bad', 3000); return; }
     AK.toast(`You tossed ${name}. You draw back up to ${R.HAND} cards at the end of your turn.`, '', 4000);
@@ -389,29 +434,30 @@ window.WATERSHED_APP = function (THREE, libs) {
   function rulesHTML() {
     const k = (kind, text) => `<div style="--kc:${KIND[kind].color}"><b>${kind}</b>${text}</div>`;
     return `<h1>Watershed</h1>
-      <p>Ten seasons on one island against three rivals. Claim land, build on it, and move the ground itself. Most points at the end wins; a tie goes to whoever holds more blocks, then the highest ground. There is always one winner.</p>
+      <p>Ten seasons on one island against three rivals. Found towns, grow them, and move the ground itself. Most points at the end wins; a tie goes to whoever holds more ground, then the highest ground. There is always one winner.</p>
+      <h2>Towns hold the ground</h2>
+      <p>Each town's people spread out over the land around it. Climbing is slow, and so are forest, marsh and snow; going downhill and along rivers is quick; lakes and the sea stop them. Every place belongs to whichever town reaches it most easily, and bigger towns count for more. So borders settle along ridges, and they move when a town grows or the ground is reshaped.</p>
       <h2>Your turn</h2>
-      <ul><li>Play <b>2 cards</b> at their normal cost. Pick a card, then tap where it goes, or drag it onto the island.</li>
-      <li>You can play more, up to ${R.MAX_PLAYS}, if you can pay: each extra card costs ${R.EXTRA} harvest and ${R.EXTRA} stone more than the one before. Rich land means more actions.</li>
-      <li>Claiming gets dearer as you grow: Stake, Pioneer and Seize cost 1 more harvest for every ${R.GROW} blocks you hold.</li>
-      <li><b>Stake</b> is always in your hand: claim an empty block next to yours, once a turn.</li>
+      <ul><li>Play <b>2 cards</b> at their normal cost. Pick a card, then tap where it goes, or drag it onto the island. While you choose, the places it can go light up and a white line shows the ground it would win.</li>
+      <li>You can play more, up to ${R.MAX_PLAYS}, if you can pay: each extra card costs ${R.EXTRA} harvest and ${R.EXTRA} stone more than the one before.</li>
+      <li><b>Outpost</b> is always in your hand: found a town on your ground or just past its edge, once a turn. New towns cost 1 more harvest for every ${R.GROW} towns you have past your first.</li>
       <li>You can toss one card a turn. You draw back up to ${R.HAND} cards when your turn ends.</li></ul>
       <h2>Paying for cards</h2>
-      <p>Cards cost harvest ${ICON.h} and stone ${ICON.s}. At the end of every season your blocks produce them: fields, forest and <b>rivers</b> give harvest; <b>bare rock</b> and high ground give stone. Mills and quarries add more. You can store ${R.STORE} of each; at the harvest, whatever doesn't fit is sold, 1 point for every ${R.SELL}. Hover over or tap a block to see what it makes.</p>
+      <p>Cards cost harvest ${ICON.h} and stone ${ICON.s}. At the end of every season your ground produces them: fields, forest and <b>rivers</b> give harvest; <b>bare rock</b> and high ground give stone. Mills and quarries add more. You can store ${R.STORE} of each; at the harvest, whatever doesn't fit is sold, 1 point for every ${R.SELL}. Hover over or tap the island to see what a place is good for.</p>
       <h2>Scoring, every season</h2>
-      <ul><li><b>Lead a region</b> (hold more of its blocks than anyone else): +${R.LEAD} points.</li>
-      <li><b>Hold its summit</b>, the block with its highest ground (the ▲ on the map): +${R.SUMMIT} point.</li>
+      <ul><li><b>Lead a region</b> (hold more of it than anyone else, and at least a third): 1 point a season in seasons 1–3, 2 in seasons 4–7, 3 in seasons 8–10.</li>
+      <li><b>Hold its summit</b>, its highest ground (the ▲ on the map): +${R.SUMMIT} point.</li>
       <li>Many cards also pay points straight away, and spare harvest and stone sell for points.</li></ul>
-      <div class="kinds">${k('Claim', 'Take empty land, seize a rival’s block next to yours, or fence your own so nobody can take it.')}${k('Build', 'Mills on rivers, quarries on rock, monuments for points. A monument locks its block.')}${k('Shape', 'Raise, dig, dam, cut or level the ground in or next to your land. Rivers re-route, lakes fill, summits move.')}${k('Gain', 'Harvest, stone or more cards.')}</div>
-      <p>Homes, fenced blocks and monuments are <b>locked</b>: they can't be taken and their ground can't move.</p>
+      <div class="kinds">${k('Settle', 'Found outposts, grow them into towns and cities, wall them, or seize a rival’s outpost where your ground meets theirs.')}${k('Build', 'Mills on rivers, quarries on rock, monuments for points. A building pays whoever holds its ground, so guard it.')}${k('Shape', 'Raise, dig, dam, cut or level the ground in or next to yours. Rivers re-route, lakes fill, summits move and borders follow.')}${k('Gain', 'Harvest, stone or more cards.')}</div>
+      <p>Homes and walled towns can't be seized, and the ground near them and near monuments can't be reshaped.</p>
       <div class="go-row"><button class="btn go big" data-close>Play</button></div>`;
   }
   function showRules() { const o = overlay(rulesHTML()); o.el.querySelector('[data-close]').onclick = o.close; }
   function finishScreen() {
     const st = R.standing(G), w = G.players[G.winner], tie = G.players[G.rank[0]].p === G.players[G.rank[1]].p;
-    const rows = G.rank.map((k, n) => `<div class="${n ? '' : 'win'}"><span>${n + 1}.</span><i class="dot" style="--c:${G.players[k].color}"></i><span>${esc(G.players[k].name)}</span><span>${amt(G.players[k].p, 'p')}</span><small>${plural(st.blocks[k], 'block')}</small></div>`).join('');
+    const rows = G.rank.map((k, n) => `<div class="${n ? '' : 'win'}"><span>${n + 1}.</span><i class="dot" style="--c:${G.players[k].color}"></i><span>${esc(G.players[k].name)}</span><span>${amt(G.players[k].p, 'p')}</span><small>${pct(st.land[k])} land</small></div>`).join('');
     const o = overlay(`<h1>${G.winner === ME ? 'You win!' : `${esc(w.name)} wins`}</h1>
-      <p>${tie ? 'Level on points: the tie went to whoever held more blocks, then the highest ground.' : `${G.winner === ME ? 'You' : esc(w.name)} finished ${G.players[G.rank[0]].p - G.players[G.rank[1]].p} points ahead.`}</p>
+      <p>${tie ? 'Level on points: the tie went to whoever held more ground, then the highest ground.' : `${G.winner === ME ? 'You' : esc(w.name)} finished ${G.players[G.rank[0]].p - G.players[G.rank[1]].p} points ahead.`}</p>
       <div class="rank">${rows}</div>
       <div class="go-row"><button class="btn go big" data-new>New island</button><button class="btn big" data-same>Play this island again</button><button class="btn big" data-look>Look at the island</button></div>`);
     o.el.querySelector('[data-new]').onclick = () => { o.close(); startGame(randomSeed()); };
@@ -442,12 +488,12 @@ window.WATERSHED_APP = function (THREE, libs) {
     const off = portrait ? 10 : 12; S.controls.target.z += off; S.camera.position.z += off; S.controls.update();
   }
   function startGame(seed) {
-    runId++; busy = false; sel = null; pending = null; tapped = null;
+    runId++; busy = false; sel = null; pending = null; tapped = null; maskCache = { key: '' };
     store.set('seed', seed);
     G = R.newGame(seed);
     ink.build(G.L, false); board.refresh(G);
     buildLabels(); renderAll(); frame();
-    if (!store.get('seen', false)) { store.set('seen', true); const o = overlay(rulesHTML(), () => run()); o.el.querySelector('[data-close]').onclick = o.close; }
+    if (!store.get('seen2', false)) { store.set('seen2', true); const o = overlay(rulesHTML(), () => run()); o.el.querySelector('[data-close]').onclick = o.close; }
     else run();
   }
   addEventListener('resize', () => { S.resize(); layoutVars(); });
@@ -466,5 +512,5 @@ window.WATERSHED_APP = function (THREE, libs) {
   startGame(store.get('seed', 7));
   $('#loading').remove();
   requestAnimationFrame(loop);
-  window.WS = { pace, get G() { return G; }, S, ink, board, startGame, select, tryPlay, clickCard, humanEnd, targets, cardState, get busy() { return busy; } };
+  window.WS = { pace, get G() { return G; }, S, ink, board, startGame, select, tryPlay, clickCard, humanEnd, maskOf, townAt, cardState, get busy() { return busy; } };
 };

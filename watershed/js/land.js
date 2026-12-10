@@ -125,7 +125,7 @@
   /* ---------- generation ---------- */
   function create(seed, o = {}) {
     const N = o.N || 161;
-    const L = { seed: seed >>> 0, N, size: o.size || 100, HS: o.HS || 18, km: o.km || 40, metres: o.metres || 2400, ver: 0 };
+    const L = { seed: seed >>> 0, N, size: o.size || 100, HS: o.HS || 7.5, km: o.km || 40, metres: o.metres || 1500, ver: 0 };
     L.cell = L.size / (N - 1);
     L.h = new Float32Array(N * N);
     generate(L);
@@ -146,7 +146,7 @@
       // mountains rise in bands across the island, so ranges divide it into valleys
       const zone = smooth(-0.08, 0.32, fbm(nz, wx * 1.2 + oy, wy * 1.2 - ox, 3) + 0.18 * Math.cos((wx * rc + wy * rs) * 4.2 + ox));
       const ridge = ridged(nm, wx * 1.9 + ox, wy * 1.9 + oy, 5);
-      let e = -0.3 + island * 0.56 + base * 0.32 + ridge * zone * island * 0.8;
+      let e = -0.3 + island * 0.56 + base * 0.3 + ridge * zone * island * 0.55;
       const edge = Math.min(gx, gy, N - 1 - gx, N - 1 - gy) / (N * 0.07);
       e = Math.min(e, -0.25 + smooth(0, 1, edge) * 3);
       h[gy * N + gx] = e;
@@ -154,6 +154,8 @@
     normalise(L);
     erode(L, 14, 0.0045);
     normalise(L);
+    // mostly low, gentle land: the curve keeps the summits but lowers everything below them
+    for (let i = 0; i < h.length; i++) if (h[i] > 0) h[i] = Math.pow(h[i], 1.55);
     // rain varies across the island: a fixed noise field the moisture map starts from
     L.rain = new Float32Array(N * N);
     for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) L.rain[gy * N + gx] = fbm(nq, (gx / N) * 3.1 + ox, (gy / N) * 3.1 + oy, 4);
@@ -185,7 +187,7 @@
   }
 
   /* ---------- reading the land: lakes, rivers, regions, borders, passes, peaks, climate ---------- */
-  const LAKE_DEPTH = 0.004;
+  const LAKE_DEPTH = 0.004, SLOPE_HS = 18;
   function analyse(L, o = {}) {
     const { N, h } = L, n = N * N, t0 = now();
     const sea = oceanMask(N, h), R = route(N, h, sea), A = accumulate(n, R, sea), m = R.m, rec = R.rec, order = R.order;
@@ -298,7 +300,7 @@
     for (const p of passes) p.name = names.get(p.gate ? 'ford' : 'pass', hash(L.seed, Math.round(p.x / 7), Math.round(p.y / 7)));
 
     // climate: slope, distance to water, moisture, then a biome for every cell
-    const slope = new Float32Array(n), k = L.HS / (2 * L.cell);
+    const slope = new Float32Array(n), k = SLOPE_HS / (2 * L.cell); // measured at a fixed scale, so drawing the island flatter doesn't change its rock
     for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) {
       const i = gy * N + gx, xa = gx > 0 ? i - 1 : i, xb = gx < N - 1 ? i + 1 : i, ya = gy > 0 ? i - N : i, yb = gy < N - 1 ? i + N : i;
       slope[i] = Math.hypot((Math.max(h[xb], 0) - Math.max(h[xa], 0)) * k, (Math.max(h[yb], 0) - Math.max(h[ya], 0)) * k);
@@ -312,9 +314,9 @@
       const mo = clamp(0.3 + 0.42 * Math.exp(-dW[i] / 7) + 0.14 * Math.exp(-dS[i] / 9) + L.rain[i] * 0.75 + hh * 0.12, 0, 1);
       moist[i] = mo;
       if (lake[i] >= 0) { biome[i] = B.LAKE; continue; }
-      const s = slope[i], snow = 0.8 + 0.06 * (gy / N);
+      const s = slope[i], snow = 0.76 + 0.06 * (gy / N);
       if (hh > snow) biome[i] = B.SNOW;
-      else if (s > 1.45 || hh > 0.68) biome[i] = B.ROCK;
+      else if (s > 1.3 || hh > 0.62) biome[i] = B.ROCK;
       else if (hh < 0.035 && dS[i] <= 2.5 && s < 0.4) biome[i] = B.BEACH;
       else if (mo > 0.68 && hh < 0.16 && s < 0.22) biome[i] = B.MARSH;
       else if (mo > 0.52) biome[i] = B.FOREST;
@@ -422,6 +424,7 @@
     isle: ['holm', 'isle', 'ey', 'skerry'],
     pass: ['gap', 'neck', 'saddle', 'col', 'notch', 'pass'],
     ford: ['ford', 'falls', 'bridge', 'steps'],
+    town: ['ton', 'ham', 'by', 'stead', 'wick', 'thorpe', 'bury', 'stow', 'worth', 'hithe', 'cote', 'leigh'],
   };
   function namer(seed) {
     const used = new Set();
@@ -567,5 +570,5 @@
     for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) if (gx < e || gy < e || gx >= N - e || gy >= N - e) { const i = gy * N + gx; if (h[i] > -0.06) h[i] = -0.06; }
   }
 
-  return { create, analyse, brush, contours, chaikin, chamfer, nest, labelEdges, sample, toWorld, toGrid, cellAt, metres, width, km2, trees, describe, rng, hash, BIOMES, B };
+  return { create, analyse, brush, contours, chaikin, chamfer, nest, labelEdges, sample, toWorld, toGrid, cellAt, metres, width, km2, trees, describe, namer, rng, hash, BIOMES, B };
 });

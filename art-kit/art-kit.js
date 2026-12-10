@@ -23,7 +23,7 @@
                K.part(parent, geometry, colour, { p, r, s, glow, add, noOutline })  one flat-shaded coloured part
                K.grp(parent, { p, r, s }) a group of parts; K.geo.{box, taper, cyl, cone, ico, slab, ...} low-poly shapes
                K.model(build) bakes parts into <= 4 geometries { body, glow, add, hull, size, radius, tris }
-               K.meshes(baked) -> Group to add to a scene; K.fleet(baked, n) -> instanced copies (set(i, m4), show(n), commit())
+               K.meshes(baked) -> Group to add to a scene; K.fleet(baked, n) -> instanced copies (set(i, m4), color(i, c), show(n), commit())
                K.set({ method: 'hull'|'hull-world'|'edges'|'both', px, bands: 2..4, ink, lod: [fadeStartPx, fullPx] })
                K.render(renderer, scene, camera, seconds) instead of renderer.render (runs the edge pass when it is on)
                K.blightify / K.growify: shader hooks for creeping corruption and growth; ARTKIT.PAL palette;
@@ -330,14 +330,17 @@
     function fleet(b, count, mats = M) {
       const g = new THREE.Group(), list = [];
       const im = new THREE.InstancedBufferAttribute(new Float32Array(count * 16), 16); im.setUsage(THREE.DynamicDrawUsage);
+      // a colour per copy, multiplied into the body's own colours (white leaves a copy as it is)
+      const ic = new THREE.InstancedBufferAttribute(new Float32Array(count * 3).fill(1), 3); ic.setUsage(THREE.DynamicDrawUsage);
       for (const [k, mat] of [['body', mats.body || M.body], ['glow', mats.glow || M.glow], ['add', mats.add || M.add], ['hull', mats.hull || M.hull]]) {
         if (!b[k]) continue;
         const m = new THREE.InstancedMesh(b[k], mat, count); m.instanceMatrix = im; m.frustumCulled = false;
+        if (k === 'body') m.instanceColor = ic;
         if (k === 'add' || k === 'hull') m.layers.set(LAYER_FX);
         if (k === 'hull') m.userData.hull = true;
         g.add(m); list.push(m);
       }
-      return { group: g, count, matrix: im, set(i, m4) { m4.toArray(im.array, i * 16); }, show(n) { for (const m of list) m.count = n; }, commit() { im.needsUpdate = true; } };
+      return { group: g, count, matrix: im, set(i, m4) { m4.toArray(im.array, i * 16); }, color(i, c) { c.toArray(ic.array, i * 3); }, show(n) { for (const m of list) m.count = n; }, commit() { im.needsUpdate = true; ic.needsUpdate = true; } };
     }
 
     /* ---------- outline method 2: screen-space edges ---------- */

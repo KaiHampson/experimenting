@@ -158,14 +158,27 @@
       V.swap(group, 'borders', m);
     }
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), pv = new THREE.Vector3(), sv = new THREE.Vector3();
+    let treeCells = [[], []];
     function buildTrees() {
       const list = LAND.trees(L, 0.95, 1), counts = [0, 0];
+      treeCells = [[], []];
       for (const t of list) {
         const f = fleets[t.k], i = counts[t.k]; if (i >= MAXT) continue;
+        if (ov.clear) { const c = LAND.cellAt(L, t.x, t.z); if (c >= 0 && ov.clear(c)) continue; } // ground the overlay keeps clear of trees
         q.setFromAxisAngle(up, t.r); pv.set(t.x, heightAt(t.x, t.z) - 0.05, t.z); sv.setScalar(t.s * (t.k ? 1.05 : 0.95));
-        f.set(i, m4.compose(pv, q, sv)); counts[t.k]++;
+        f.set(i, m4.compose(pv, q, sv)); treeCells[t.k][i] = LAND.cellAt(L, t.x, t.z); counts[t.k]++;
       }
+      colourTrees(false);
       fleets.forEach((f, k) => { f.show(counts[k]); f.commit(); });
+    }
+    // trees take the overlay's tint too (a little more strongly, since a tint only darkens them), so it shows through forest
+    const TW = C('#ffffff'), tc = C('#ffffff');
+    function colourTrees(commit = true) {
+      fleets.forEach((f, k) => {
+        const cells = treeCells[k];
+        for (let i = 0; i < cells.length; i++) { tc.copy(TW); if (ov.tint && cells[i] >= 0) { const t = ov.tint(cells[i]); if (t) tc.lerp(t[0], Math.min(1, t[1] * 1.4)); } f.color(i, tc); }
+        if (commit) f.commit();
+      });
     }
     function buildFlags() {
       const gf = new THREE.Group();
@@ -198,7 +211,8 @@
         this.builtVer = L.ver;
       },
       overlay(o) { const was = ov.regions; ov = Object.assign({}, o); if (L && was !== ov.regions) { buildGround(); buildBorders(); } },
-      retint() { if (L) buildGround(); },
+      retint() { if (L) { buildGround(); colourTrees(); } },
+      trees() { if (L) buildTrees(); },
       group,
       pick(cx, cy) { return V.pick(S, cx, cy, heightAt, L ? L.HS * 1.4 : 30); },
       project(x, y, z) { return S.toScreen([x, y, z]); },
