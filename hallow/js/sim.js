@@ -305,8 +305,55 @@
   const ripeShare = (W, cells) => { let r = 0; for (const c of cells) if (W.grow[c] >= 1) r++; return r / cells.length; };
   const meanGrow = (W, cells) => { let g = 0; for (const c of cells) g += W.grow[c]; return g / cells.length; };
   const sowable = (W, v, c) => (W.ground[c] === WILD || W.ground[c] === ASH) && W.wood[c] < 0.25 && !W.site[c] && W.fire[c] <= 0 && W.vown[c] === v.id && plotOK(W, c) && walkable(W, c);
+  // where a village's farmland grows next: open ground beside its own fields, else the best ground past its houses.
+  // Cached a few seconds, since it walks the village's land.
+  function sowSpot(W, v) {
+    if (W.t - (v.sowAt ?? -99) < 3 && v.sowList) { for (const c of v.sowList) if (W.claim[c] < 0 && sowable(W, v, c)) return c; }
+    const lv = LEVELS[v.level], lo = lv.site * 0.9, hi = lv.reach * 0.8, best = [];
+    for (const c of v.land) {
+      const k = v.cost[c]; if (k > hi) break; if (k < lo || !sowable(W, v, c)) continue;
+      const by = nextTo(W, c, (j) => W.ground[j] === FIELD && W.vown[j] === v.id);
+      best.push([k - (by ? 8 : 0) - (W.fert[c] > 0 ? 3 : 0) + (Math.abs(W.L.h[c + 1] - W.L.h[c - 1]) + Math.abs(W.L.h[c + W.N] - W.L.h[c - W.N])) * 60, c]);
+    }
+    best.sort((a, b) => a[0] - b[0]);
+    v.sowList = best.slice(0, 10).map((b) => b[1]); v.sowAt = W.t;
+    for (const c of v.sowList) if (W.claim[c] < 0) return c;
+    return -1;
+  }
+  // up to n of this village's field cells closest to c that pass the test: what one farmer works in one go
+  function fieldNear(W, v, c, n, test) {
+    const N = W.N, x = c % N, y = (c / N) | 0, out = [];
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      const j = ny * N + nx; if (W.ground[j] === FIELD && W.vown[j] === v.id && test(j)) out.push([dx * dx + dy * dy, j]);
+    }
+    out.sort((a, b) => a[0] - b[0]);
+    return out.slice(0, n).map((o) => o[1]);
+  }
+  // a patch of up to n cells grown out from c over open ground, hugging the fields already there
+  function sowPatch(W, v, c, n) {
+    if (!sowable(W, v, c)) return [];
+    const N = W.N, out = [c], seen = new Set([c]), lo = LEVELS[v.level].site * 0.9;
+    while (out.length < n) {
+      let best = -1, bs = -1e9;
+      for (const a of out) {
+        const x = a % N, y = (a / N) | 0;
+        for (let k = 0; k < 4; k++) {
+          const nx = x + NX[k], ny = y + NY[k]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+          const j = ny * N + nx; if (seen.has(j)) continue;
+          if (!sowable(W, v, j) || v.cost[j] < lo) { seen.add(j); continue; }
+          let sc = 0; for (let q = 0; q < 8; q++) { const mx = nx + NX[q], my = ny + NY[q]; if (mx >= 0 && my >= 0 && mx < N && my < N) { const m = my * N + mx; if (W.ground[m] === FIELD || seen.has(m) && out.includes(m)) sc++; } }
+          sc -= Math.hypot(W.CX[j] - W.CX[c], W.CZ[j] - W.CZ[c]) * 0.5; sc += LAND.hash(j, 31) % 100 / 300;
+          if (sc > bs) { bs = sc; best = j; }
+        }
+      }
+      if (best < 0) break;
+      seen.add(best); out.push(best);
+    }
+    return out;
+  }
   // how many fields a village has, and how many are ripe
-  function farmsOf(W, v) { let n = 0, ripe = 0; for (const [k, cells] of farms(W)) { if (farmOwner(W, k, cells) !== v.id) continue; n++; if (ripeShare(W, cells) >= 0.6) ripe++; } return { n, ripe }; }
+  function farmsOf(W, v) { let n = 0, ripe = 0; for (const [k, cells] of farms(W)) { if (farmOwner(W, k, cells) !== v.id) continue; n += cells.length; for (const c of cells) if (W.grow[c] >= 1) ripe++; } return { n, ripe, cap: LEVELS[v.level].farms * 9 }; }
 
   /* ---------- villages ---------- */
   function homes(W) {
@@ -332,21 +379,19 @@
       v.food = 16; v.water = 12; v.wood = 10;
       layout(W);
       for (let h = 0; h < 3; h++) addHouse(W, v);
-      // a few fields already in the ground
-      let planted = 0;
-      for (const k of v.plots) {
-        if (planted >= 3) break;
-        const cells = blockCells(W, k).filter((c) => W.vown[c] === v.id && plotOK(W, c) && walkable(W, c) && !W.site[c]); if (cells.length < 6) continue;
+      // some farmland already in the ground: a few patches grown out from the good ground beyond the houses
+      for (let k = 0; k < 4; k++) {
+        v.sowAt = -99; const c = sowSpot(W, v); if (c < 0) break;
         const g0 = 0.15 + W.rng() * 0.7;
-        for (const c of cells) { plant(W, c); W.grow[c] = g0; W.wood[c] = 0; W.forest[c] = 0; }
-        planted++;
+        for (const j of sowPatch(W, v, c, 7)) { plant(W, j); W.grow[j] = g0; W.forest[j] = 0; }
       }
     };
+    const made = [];
     chosen.forEach((c, k) => {
       const v = addVillage(W, c, 1);
       W.gods[k].shrine = { x: W.CX[c], z: W.CZ[c], v: v.id };
       for (let p = 0; p < 10; p++) addPerson(W, v, k, W.CX[c] + (W.rng() - 0.5) * 3, W.CZ[c] + (W.rng() - 0.5) * 3);
-      start(v);
+      made.push(v);
     });
     // villages between the homes where every god has a few believers: the ground everyone fights over
     const shared = [];
@@ -363,9 +408,24 @@
       const v = addVillage(W, best, 1);
       const faiths = W.gods.map((G, k) => k); shuffle(faiths, W.rng);
       faiths.forEach((g, k) => { for (let p = 0; p < (k === 0 ? 3 : 2); p++) addPerson(W, v, g, W.CX[best] + (W.rng() - 0.5) * 3, W.CZ[best] + (W.rng() - 0.5) * 3); });
-      start(v);
+      made.push(v);
     }
+    // the ground under every village is partly levelled before anyone builds on it
+    for (const v of made) levelSite(W, v, true);
+    LAND.analyse(W.L); wetMap(W);
+    for (const v of made) start(v);
     layout(W);
+  }
+  // villagers level the ground they build on, partly: a gentle terrace round the square that grows with the village.
+  // The shore, lakes and rivers stay where they are.
+  function levelSite(W, v, quiet) {
+    const L = W.L, mask = new Uint8Array(W.n);
+    for (let i = 0; i < W.n; i++) if (L.sea[i] || L.lake[i] >= 0 || L.riverOf[i] >= 0 || L.h[i] < 0.04) mask[i] = 1;
+    const r = (LEVELS[v.level].site + 3) * L.cell;
+    LAND.brush(L, v.x, v.z, r, 0.085, 'flatten', mask);
+    LAND.brush(L, v.x, v.z, r * 1.2, 0.03, 'smooth', mask);
+    if (quiet) return;
+    LAND.analyse(L); W.terrainVer++; W.groundVer++; W.fieldVer++; wetMap(W);
   }
   function addVillage(W, cell, level) {
     const v = { id: W.villages.length, name: W.names.get('town', LAND.hash(W.seed, cell)), cell, x: W.CX[cell], z: W.CZ[cell], level, alive: true, houses: [], builds: { temple: {} }, food: 4, wood: 4, water: 4, foodCap: 30, ver: 0, wish: null, wishT: 0, help: W.gods.map(() => -99), festival: null, feast: 0, emptyT: 0, born: W.t, pop: 0, faith: W.gods.map(() => 0), mood: 0, jobs: {}, par: null, cost: null, land: [], plots: [] };
@@ -377,9 +437,10 @@
     const lim = LEVELS[v.level].site, N = W.N;
     for (const c of v.land) {
       if (v.cost[c] > lim) break;
-      if (v.cost[c] < 2.6 || W.site[c] || W.ground[c] !== WILD && W.ground[c] !== ASH || W.L.riverOf[c] >= 0 || W.fire[c] > 0) continue;
+      // a growing village builds over its oldest fields, which move further out
+      if (v.cost[c] < 2.6 || W.site[c] || W.ground[c] !== WILD && W.ground[c] !== ASH && W.ground[c] !== FIELD || W.L.riverOf[c] >= 0 || W.fire[c] > 0) continue;
       let ok = true; const x = c % N, y = (c / N) | 0;
-      for (let dy = -3; dy <= 3 && ok; dy++) for (let dx = -3; dx <= 3; dx++) { const j = (y + dy) * N + x + dx; if (j >= 0 && j < W.n && (W.site[j] || dx * dx + dy * dy <= 2 && W.ground[j] === FIELD)) { ok = false; break; } }
+      for (let dy = -3; dy <= 3 && ok; dy++) for (let dx = -3; dx <= 3; dx++) { const j = (y + dy) * N + x + dx; if (j >= 0 && j < W.n && W.site[j]) { ok = false; break; } }
       if (ok) return c;
     }
     return -1;
@@ -638,10 +699,11 @@
     const goTo = (k, cells) => (walkable(W, k) && W.fire[k] <= 0 ? k : cells.find((c) => walkable(W, c)) ?? k);
     let f = pick((cells) => ripeShare(W, cells) >= 0.6);
     if (f) { task(W, p, 'harvest', { cell: f[0], claim: true }); return setPath(W, p, goTo(f[0], f[1])); }
-    if (mine.length < Math.min(LEVELS[v.level].farms, Math.ceil((v.jobs.farm || 1) * 0.8) + 1) && W.season !== 3) {
-      let k0 = -1;
-      for (const k of v.plots) { if (fm.has(k) || W.claim[k] >= 0) continue; let ok = 0; for (const c of blockCells(W, k)) if (sowable(W, v, c)) ok++; if (ok >= 5) { k0 = k; break; } }
-      if (k0 >= 0) { task(W, p, 'plant', { cell: k0, claim: true }); return setPath(W, p, goTo(k0, blockCells(W, k0))); }
+    // the farmland grows as the village does: as much as its farmers can work, up to what its size allows
+    let area = 0; for (const [, cells] of mine) area += cells.length;
+    if (area < Math.min(LEVELS[v.level].farms, Math.ceil((v.jobs.farm || 1) * 0.8) + 1) * 9 && W.season !== 3) {
+      const c = sowSpot(W, v);
+      if (c >= 0) { v.sowAt = -99; task(W, p, 'plant', { cell: c, claim: true }); return setPath(W, p, c); }
     }
     if (mine.length && W.season !== 3 && W.rng() < 0.5) {
       f = pick((cells) => meanGrow(W, cells) < 0.85);
@@ -764,7 +826,7 @@
     if (!v) {
       if (W.villages.some((x) => x.alive && dist(x.x, x.z, W.CX[t.found], W.CZ[t.found]) < GAP * W.L.cell * 0.8)) { p.task = null; return; }
       v = addVillage(W, t.found, 0); v.foundCell = t.found; v.food = 6; v.water = 4; v.wood = 6;
-      layout(W);
+      levelSite(W, v); layout(W);
       addHouse(W, v); addHouse(W, v);
       ev(W, { type: 'found', v: v.id, god: p.god });
     }
@@ -788,11 +850,11 @@
       if (t.t > 0) return;
       const c = t.cell;
       switch (t.k) {
-        case 'plant': for (const j of blockCells(W, c)) if (sowable(W, v, j)) { plant(W, j); W.forest[j] = 0; } break;
-        case 'tend': for (const j of blockCells(W, c)) if (W.ground[j] === FIELD) W.grow[j] = Math.min(1, W.grow[j] + 0.06); break;
+        case 'plant': for (const j of sowPatch(W, v, c, 7)) { plant(W, j); W.forest[j] = 0; } break;
+        case 'tend': for (const j of fieldNear(W, v, c, 9, (j) => W.grow[j] < 1)) W.grow[j] = Math.min(1, W.grow[j] + 0.06); break;
         case 'harvest': {
           let food = 0;
-          for (const j of blockCells(W, c)) if (W.ground[j] === FIELD && W.grow[j] >= 0.95) { food += (W.season === 2 ? 1 : 0.7) * (W.fert[j] > 0 ? 1.3 : 1); W.grow[j] = 0.02; }
+          for (const j of fieldNear(W, v, c, 9, (j) => W.grow[j] >= 0.95)) { food += (W.season === 2 ? 1 : 0.7) * (W.fert[j] > 0 ? 1.3 : 1); W.grow[j] = 0.02; }
           if (food > 0) { p.carry = 'food'; p.amount = food * (v.builds.mill ? 1.5 : 1); W.groundVer++; }
           break;
         }
@@ -1237,7 +1299,7 @@
       case 'palisade': v.builds.palisade = true; v.ver++; for (const p of peopleOf(W, v)) p.fearT = 0; break;
       case 'temple': v.builds.temple[g] = { cell: buildCell(W, v) }; v.ver++; break;
       case 'outpost': { const c = cellAt(W, t.x, t.z), src = sourceVillage(W, g, t.x, t.z, 5); sendSettlers(W, src, g, 3, { found: c }); break; }
-      case 'grow': v.level++; layout(W); addHouse(W, v); addHouse(W, v); v.ver++; break;
+      case 'grow': v.level++; levelSite(W, v); layout(W); addHouse(W, v); addHouse(W, v); v.ver++; break;
       case 'call': {
         let k = 0;
         for (const p of W.people) {

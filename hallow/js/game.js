@@ -329,7 +329,7 @@ window.HALLOW_APP = function (THREE, libs) {
       box.innerHTML = `<b class="t">${esc(v.name)} <small class="muted">${SIM.LEVELS[v.level].name.toLowerCase()}</small></b>
         <div class="faith">${faith.map((k, g) => (k ? `<span>${gdot(g)}${k}</span>` : '')).join('')}<span class="muted">${plural(ps.length, 'person', 'people')}</span></div>
         <div class="needs">${NEEDS.map(([k, w], i) => `<span class="${needMet[i] >= 70 ? 'on' : needMet[i] >= 40 ? 'mid' : 'off'}" title="${w}: ${needMet[i]}% of them">${ICON[k]}<small>${needMet[i]}%</small></span>`).join('')}</div>
-        <div class="stock"><span>${ICON.food}${Math.floor(v.food)}/${v.foodCap} food</span><span>${ICON.wood}${Math.floor(v.wood)} wood</span><span>${plural(v.houses.length, 'house')}</span><span>${plural(fields, 'field')}${ripe ? ` (${ripe} ripe)` : ''}</span></div>
+        <div class="stock"><span>${ICON.food}${Math.floor(v.food)}/${v.foodCap} food</span><span>${ICON.wood}${Math.floor(v.wood)} wood</span><span>${plural(v.houses.length, 'house')}</span><span title="Farmland: patches of field the village works, and how much of it is ripe">${fields ? `${fields} plots of field${ripe ? `, ${Math.round((100 * ripe) / fields)}% ripe` : ''}` : 'no fields yet'}</span></div>
         ${sick || homeless ? `<div>${sick ? `<b class="bad">${sick} sick</b> ` : ''}${homeless ? `<b class="bad">${homeless} without a home</b>` : ''}</div>` : ''}
         ${builds.length ? `<div class="muted">Has a ${builds.join(', a ')}.</div>` : ''}
         ${v.wish ? `<div class="verdict">Wishes for: <b>${esc(v.wish.text)}</b>. Whoever makes it happen gets ${pr(v.wish.reward)} and wins over its unhappy people.</div>` : ''}

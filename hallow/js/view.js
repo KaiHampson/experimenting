@@ -16,7 +16,8 @@ window.HALLOW_VIEW = function (ctx, ink) {
   let W = null;
 
   /* ---------- the ground's colour: ash, rifts, snow, drought, rich soil, and the dimming outside your reach ---------- */
-  const TC = { ash: C('#5d5853'), crack: C('#17110d'), snow: C('#f3f6fb'), drought: C('#cfa65a'), rich: C('#4d7a2c'), dim: C('#14202e'), mix: C('#ffffff'), wall: C('#8f877d'), flood: C('#4f9fe0'), road: C('#c9a878') };
+  const SOIL = C('#93673f'), SOIL_RICH = C('#6b4a2b'), SOIL_DRY = C('#b89262'), SHOOT = C('#7f9a3c'), STRAW = C('#d6a944');
+  const TC = { fld: C('#8a6140'), ash: C('#5d5853'), crack: C('#17110d'), snow: C('#f3f6fb'), drought: C('#cfa65a'), rich: C('#4d7a2c'), dim: C('#14202e'), mix: C('#ffffff'), wall: C('#8f877d'), flood: C('#4f9fe0'), road: C('#c9a878') };
   let dimMask = null, drought = null, blizzard = null, flooded = null;
   const tint = (i) => {
     if (!W) return null;
@@ -28,6 +29,14 @@ window.HALLOW_VIEW = function (ctx, ink) {
     else if (blizzard && blizzard[i] && !W.L.sea[i]) { col = TC.snow; a = 0.7; }
     else if (g === SIM.ASH) { col = TC.ash; a = 0.72; }
     else if (W.season === 3 && !W.L.sea[i]) { col = TC.snow; a = 0.55; }
+    else if (g === SIM.FIELD) {
+      // farmland: tilled earth, darker where the soil is rich, pale and cracked in a drought; each plot a shade of its own
+      TC.fld.copy(drought && drought[i] ? SOIL_DRY : W.fert[i] > 0 ? SOIL_RICH : SOIL).offsetHSL(0, (hash(i, 23) - 0.5) * 0.1, (hash(i, 24) - 0.5) * 0.07);
+      // under the crop the field greens, then turns to straw as it ripens, so a whole field reads from far off
+      const gr = W.grow[i];
+      if (gr >= 1) TC.fld.lerp(STRAW, 0.62); else if (gr > 0.25) TC.fld.lerp(SHOOT, Math.min(0.55, (gr - 0.25) * 0.9));
+      col = TC.fld; a = 0.9;
+    }
     else if (drought && drought[i]) { col = TC.drought; a = 0.42; }
     else if (W.fert[i] > 0) { col = TC.rich; a = 0.3; }
     if (dimMask && !dimMask[i] && !W.L.sea[i]) {
@@ -57,11 +66,16 @@ window.HALLOW_VIEW = function (ctx, ink) {
     K.part(g, K.geo.ico(0.46, 0), '#4c9a3b', { p: [0, 0.82, 0] });
     K.part(g, K.geo.ico(0.32, 0), '#64b04a', { p: [0.2, 1.02, 0.1] });
   });
-  // soil for one ground cell; a whole field is the same slab three cells wide
-  const plot = K.model((g) => { K.part(g, K.geo.box(0.64, 0.1, 0.64), '#ffffff', { p: [0, 0, 0], noOutline: true }); });
-  // crops sown in even rows across the cell, so rows run on from one cell to the next
+  // wheat: a tuft of stalks with ears, spread across one ground cell so tufts run together into a field.
+  // It stands in the ground itself (no plot under it); the soil is the ground's own colour.
   const crop = K.model((g) => {
-    for (let a = 0; a < 3; a++) for (let b = 0; b < 2; b++) K.part(g, K.geo.cone(0.065, 0.34, 4), '#ffffff', { p: [-0.21 + a * 0.21, 0.17, -0.105 + b * 0.21], noOutline: true });
+    // a jittered 4 by 4 grid, so neighbouring tufts close up into one standing crop
+    for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) {
+      const k = a * 4 + b, x = -0.24 + a * 0.16 + (((k * 29) % 7) - 3) * 0.012, z = -0.24 + b * 0.16 + (((k * 41) % 7) - 3) * 0.012;
+      const h = 0.36 + ((k * 37) % 9) * 0.012, lean = (((k * 53) % 7) - 3) * 0.03;
+      K.part(g, K.geo.cone(0.03, h, 3), '#c4c4c4', { p: [x, h / 2 - 0.05, z], r: [lean, k, 0], noOutline: true });
+      K.part(g, K.geo.cone(0.055, 0.17, 4), '#ffffff', { p: [x + lean * h * 0.5, h - 0.02, z], r: [lean, k * 0.7, 0], noOutline: true });
+    }
   });
   const flame = K.model((g) => {
     K.part(g, K.geo.cone(0.24, 0.7, 5), '#ff7a1e', { p: [0, 0.35, 0], add: true });
@@ -193,15 +207,14 @@ window.HALLOW_VIEW = function (ctx, ink) {
   /* ---------- instanced things: trees, fields, flames, animals, graves ---------- */
   const fx = (f) => { f.group.traverse((o) => o.layers.set(K.LAYER_FX)); return f; };
   const MAXT = 7000, trees = [fx(K.fleet(broad, MAXT)), fx(K.fleet(conifer, MAXT))];
-  const plots = K.fleet(plot, 4500), crops = K.fleet(crop, 4500), flames = K.fleet(flame, 2500);
+  const crops = K.fleet(crop, 4500), flames = K.fleet(flame, 2500);
   const AN = { rabbit: K.fleet(rabbit, 320), deer: K.fleet(deer, 160), wolf: K.fleet(wolf, 60), sheep: K.fleet(sheep, 160), rat: K.fleet(rat, 120) };
   const stones = K.fleet(stone, 1600), groves = K.fleet(bigTree, 40), pools = K.fleet(pool, 60);
   for (const f of [stones, groves, pools]) { f.show(0); root.add(f.group); }
   const graves = K.fleet(grave, 200);
-  for (const f of [...trees, plots, crops, flames, ...Object.values(AN), graves]) { f.show(0); root.add(f.group); }
+  for (const f of [...trees, crops, flames, ...Object.values(AN), graves]) { f.show(0); root.add(f.group); }
   // small animals skip the edge pass, which would ink them into black specks from afar (their own hull fades in up close)
   for (const f of Object.values(AN)) fx(f);
-  plots.group.traverse((o) => o.layers.set(K.LAYER_FX));
   crops.group.traverse((o) => o.layers.set(K.LAYER_FX));
 
   /* ---------- the little people: stick figures, all instanced ---------- */
@@ -420,42 +433,24 @@ window.HALLOW_VIEW = function (ctx, ink) {
     }
     trees.forEach((f, k) => { f.show(counts[k]); f.commit(); });
   }
-  const SOIL = C('#8d6440'), SOIL_RICH = C('#5f4128'), SPROUT = C('#78c043'), RIPE = C('#f0c53c'), DRY = C('#b39a5a');
-  const soilC = new THREE.Color(), nrm = new THREE.Vector3(), q2 = new THREE.Quaternion();
-  // tilt to lie along the ground at (x, z), over a span of s
-  function tiltAt(x, z, s, turn) {
-    const hx = (heightAt(x + s, z) - heightAt(x - s, z)) / (2 * s), hz = (heightAt(x, z + s) - heightAt(x, z - s)) / (2 * s);
-    nrm.set(-hx, 1, -hz).normalize(); q.setFromUnitVectors(up, nrm); q2.setFromAxisAngle(up, turn); q.multiply(q2);
-  }
+  const SPROUT = C('#7cc648'), RIPE = C('#f2c440'), DRY = C('#b39a5a');
+  // the wheat in every field: short and green when sown, tall and gold when ripe, gone when harvested
   function syncFields() {
-    let n = 0, nc = 0;
-    for (const [k, cells] of SIM.farms(W)) {
-      if (n >= 4500) break;
-      const bx = W.CX[k], bz = W.CZ[k];
-      // each field its own shade of soil, with its rows running one way or the other
-      const turn = hash(k, 21) < 0.5 ? 0 : Math.PI / 2;
-      soilC.copy(W.fert[k] > 0 ? SOIL_RICH : SOIL).offsetHSL((hash(k, 22) - 0.5) * 0.03, (hash(k, 23) - 0.5) * 0.12, (hash(k, 24) - 0.5) * 0.08);
-      if (cells.length === 9) {
-        tiltAt(bx, bz, 0.9, turn);
-        pv.set(bx, (heightAt(bx, bz) * 2 + heightAt(bx - 0.8, bz - 0.8) + heightAt(bx + 0.8, bz + 0.8) + heightAt(bx - 0.8, bz + 0.8) + heightAt(bx + 0.8, bz - 0.8)) / 6, bz); sv.set(SIM.FB * 0.98, 1, SIM.FB * 0.98);
-        plots.set(n, m4.compose(pv, q, sv)); plots.color(n, soilC); n++;
-      }
-      for (const c of cells) {
-        if (n >= 4500 || nc >= 4500) break;
-        const x = W.CX[c], z = W.CZ[c], y = heightAt(x, z);
-        tiltAt(x, z, 0.35, turn);
-        if (cells.length !== 9) { pv.set(x, y, z); sv.set(1, 1, 1); plots.set(n, m4.compose(pv, q, sv)); plots.color(n, soilC); n++; }
-        pv.set(x, y, z);
-        const gr = W.grow[c];
-        if (gr > 0.04 && W.season !== 3) {
-          sv.set(0.8 + gr * 0.25, 0.15 + gr * 1.05, 0.8 + gr * 0.25); pv.y = y + 0.03;
-          crops.set(nc, m4.compose(pv, q, sv));
-          tc.copy(SPROUT).lerp(RIPE, gr >= 1 ? 1 : Math.max(0, gr - 0.55) * 1.2); if (drought && drought[c]) tc.lerp(DRY, 0.5);
-          crops.color(nc, tc); nc++;
-        }
-      }
+    let nc = 0;
+    for (const c of W.fields) {
+      if (nc >= 4500) break;
+      const gr = W.grow[c];
+      if (gr <= 0.04 || W.season === 3) continue;
+      const x = W.CX[c], z = W.CZ[c];
+      q.setFromAxisAngle(up, (LAND.hash(c, 7) % 4) * (Math.PI / 2) + (hash(c, 8) - 0.5) * 0.3);
+      const s = 0.12 + Math.min(1, gr) * 0.95;
+      pv.set(x, heightAt(x, z) - 0.03, z); sv.set(1, s * (0.92 + hash(c, 9) * 0.16), 1);
+      crops.set(nc, m4.compose(pv, q, sv));
+      tc.copy(SPROUT).lerp(RIPE, gr >= 1 ? 1 : Math.max(0, gr - 0.5) * 1.6).offsetHSL(0, 0, (hash(c, 10) - 0.5) * 0.08);
+      if (drought && drought[c]) tc.lerp(DRY, 0.5);
+      crops.color(nc, tc); nc++;
     }
-    plots.show(n); plots.commit(); crops.show(nc); crops.commit();
+    crops.show(nc); crops.commit();
   }
   function syncFlames(t) {
     let n = 0;
@@ -685,6 +680,8 @@ window.HALLOW_VIEW = function (ctx, ink) {
       }
       if (now - tTrees > 900 && lastTreeVer !== W.groundVer) { tTrees = now; lastTreeVer = W.groundVer; syncTrees(); }
       if (now - tFields > 300) { tFields = now; syncFields(); }
+      // the fields' ground follows the crop as it grows
+      if (now - tGround > 2500 && W.fields.size) { tGround = now; ink.recolour(); }
       if (now - tVill > 400) { tVill = now; syncVillages(false); }
       syncFlames(t); syncAnimals(t, a); syncPeople(t, a); syncMotes(dt); syncWeather(t, dt); syncGraves(dt);
       for (let k = temps.length - 1; k >= 0; k--) { const tp = temps[k]; tp.t += dt; const kk = tp.t / tp.life; if (kk >= 1) { root.remove(tp.obj); tp.obj.traverse((o) => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); temps.splice(k, 1); continue; } tp.tick(kk, dt); }
