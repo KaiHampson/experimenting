@@ -65,7 +65,7 @@ window.HALLOW_APP = function (THREE, libs) {
   const home = () => { const sh = W.gods[ME].shrine; const v = W.villages[sh.v]; return v && v.alive ? v : sh; };
   function goHome(snap) {
     const h = home(), y = view.heightAt(h.x, h.z), t = S.controls.target;
-    const off = snap ? new THREE.Vector3(0, 21, 19) : S.camera.position.clone().sub(t).setLength(Math.min(30, S.camera.position.distanceTo(t)));
+    const off = snap ? new THREE.Vector3(0, 30, 27) : S.camera.position.clone().sub(t).setLength(Math.min(30, S.camera.position.distanceTo(t)));
     t.set(h.x, y, h.z); S.camera.position.copy(t).add(off); S.controls.update();
   }
   function wholeIsland() { const t = S.controls.target; t.set(0, 0, 0); S.camera.position.set(0, 120, 96); S.controls.update(); }
@@ -158,7 +158,7 @@ window.HALLOW_APP = function (THREE, libs) {
   }
 
   /* ---------- pointing at the island ---------- */
-  const villageAt = (pt, r = 4.5) => (pt ? SIM.villageNear(W, pt.x, pt.z, r) : null);
+  const villageAt = (pt, r = 7) => (pt ? SIM.villageNear(W, pt.x, pt.z, r) : null);
   function personAtScreen(cx, cy, px = 16) {
     let best = null, bd = px;
     for (const p of W.people) {
@@ -171,7 +171,7 @@ window.HALLOW_APP = function (THREE, libs) {
   function targetAt(pt, cx, cy) {
     const t = sel.d.target;
     if (t === 'area' || t === 'point') return pt ? { x: pt.x, z: pt.z } : null;
-    if (t === 'village') { const v = villageAt(pt, 6); return v ? { village: v.id } : null; }
+    if (t === 'village') { const v = villageAt(pt, 9); return v ? { village: v.id } : null; }
     if (t === 'person') { const p = personAtScreen(cx, cy, 22); return p ? { person: p.id } : null; }
     return null;
   }
@@ -211,7 +211,7 @@ window.HALLOW_APP = function (THREE, libs) {
     if (e.pointerType === 'touch') return;
     hoverPt = { pt: ink.pick(e.clientX, e.clientY), cx: e.clientX, cy: e.clientY };
     if (sel) updatePreview();
-    else { const p = personAtScreen(e.clientX, e.clientY, 12); const v = p ? null : villageAt(hoverPt.pt, 3.5); const k = p ? 'p' + p.id : v ? 'v' + v.id : ''; if (k !== hoverKey) { hoverKey = k; if (!focus || focus.hover) setFocus(p ? { person: p.id, hover: true } : v ? { village: v.id, hover: true } : null); } }
+    else { const p = personAtScreen(e.clientX, e.clientY, 12); const v = p ? null : villageAt(hoverPt.pt, 6); const k = p ? 'p' + p.id : v ? 'v' + v.id : ''; if (k !== hoverKey) { hoverKey = k; if (!focus || focus.hover) setFocus(p ? { person: p.id, hover: true } : v ? { village: v.id, hover: true } : null); } }
   });
   el3.addEventListener('pointerup', (e) => {
     if (!W) return;
@@ -225,7 +225,7 @@ window.HALLOW_APP = function (THREE, libs) {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8 || performance.now() - downAt.t > 600) return; // a drag turns the camera
     const pt = ink.pick(e.clientX, e.clientY);
     if (!sel) {
-      const p = personAtScreen(e.clientX, e.clientY, touchy ? 22 : 14), v = p ? null : villageAt(pt, 5);
+      const p = personAtScreen(e.clientX, e.clientY, touchy ? 22 : 14), v = p ? null : villageAt(pt, 8);
       setFocus(p ? { person: p.id } : v ? { village: v.id } : null);
       return;
     }
@@ -240,6 +240,30 @@ window.HALLOW_APP = function (THREE, libs) {
     act(sel.key, t);
   });
   el3.addEventListener('contextmenu', (e) => { if (sel) { e.preventDefault(); cancel(); } });
+  // WASD or the arrow keys glide over the island; Q and E turn round; R and F zoom
+  const held = new Set(), MOVE_KEYS = { KeyW: 1, KeyA: 1, KeyS: 1, KeyD: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, KeyQ: 1, KeyE: 1, KeyR: 1, KeyF: 1 };
+  addEventListener('keydown', (e) => { if (MOVE_KEYS[e.code] && !e.target.closest('input, textarea') && !e.metaKey && !e.ctrlKey) { held.add(e.code); e.preventDefault(); } });
+  addEventListener('keyup', (e) => held.delete(e.code));
+  addEventListener('blur', () => held.clear());
+  const fwd = new THREE.Vector3(), side = new THREE.Vector3(), offV = new THREE.Vector3();
+  function keyMove(dt) {
+    if (!held.size) return;
+    const k = (c) => (held.has(c) ? 1 : 0), t = S.controls.target, cam = S.camera.position;
+    const f = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'), r = k('KeyD') + k('ArrowRight') - k('KeyA') - k('ArrowLeft');
+    const turn = k('KeyE') - k('KeyQ'), zoom = k('KeyF') - k('KeyR');
+    offV.copy(cam).sub(t);
+    const dist = offV.length();
+    if (f || r) {
+      fwd.set(-offV.x, 0, -offV.z).normalize(); side.set(-fwd.z, 0, fwd.x);
+      const sp = Math.max(8, dist * 0.9) * dt;
+      const mx = (fwd.x * f + side.x * r) * sp, mz = (fwd.z * f + side.z * r) * sp;
+      const nx = Math.max(-62, Math.min(62, t.x + mx)), nz = Math.max(-62, Math.min(62, t.z + mz));
+      cam.x += nx - t.x; cam.z += nz - t.z; t.x = nx; t.z = nz;
+      const gy = view.heightAt(t.x, t.z); cam.y += gy - t.y; t.y = gy;
+    }
+    if (turn) { offV.applyAxisAngle(THREE.Object3D.DEFAULT_UP, -turn * 1.6 * dt); cam.copy(t).add(offV); }
+    if (zoom) { const nd = Math.max(S.controls.minDistance, Math.min(S.controls.maxDistance, dist * (1 + zoom * 1.4 * dt))); offV.setLength(nd); cam.copy(t).add(offV); }
+  }
   addEventListener('keydown', (e) => {
     if (!W || e.target.closest('input, textarea')) return;
     if (e.key === 'Escape') { if (!$('#rules').classList.contains('hide')) closeRules(); else cancel(); }
@@ -282,8 +306,8 @@ window.HALLOW_APP = function (THREE, libs) {
       const ps = SIM.peopleOf(W, v), sick = ps.filter((p) => p.sick > 0).length, homeless = ps.filter((p) => !p.house).length;
       const faith = W.gods.map((G, g) => ps.filter((p) => p.god === g).length);
       const needMet = NEEDS.map((n, i) => ps.length ? Math.round((100 * ps.filter((p) => p.need[i]).length) / ps.length) : 0);
-      let fields = 0, ripe = 0; for (const c of W.fields) if (W.vown[c] === v.id) { fields++; if (W.grow[c] >= 1) ripe++; }
-      const builds = [v.builds.well && 'well', v.builds.granary && 'granary', v.builds.dock && 'dock', v.builds.palisade && 'palisade', ...Object.keys(v.builds.temple).map((g) => `temple to ${+g === ME ? 'you' : GODS[g].name}`)].filter(Boolean);
+      const { n: fields, ripe } = SIM.farmsOf(W, v);
+      const builds = [v.builds.well && 'well', v.builds.granary && 'granary', v.builds.dock && 'dock', v.builds.palisade && 'palisade', v.builds.healer && "healer's hut", v.builds.mill && 'windmill', v.builds.irrigation && 'irrigation ditch', ...Object.keys(v.builds.temple).map((g) => `temple to ${+g === ME ? 'you' : GODS[g].name}`), ...Object.keys(v.builds.statue || {}).map((g) => `statue of ${+g === ME ? 'you' : GODS[g].name}`)].filter(Boolean);
       const reach = W.infl[ME][v.cell];
       box.innerHTML = `<b class="t">${esc(v.name)} <small class="muted">${SIM.LEVELS[v.level].name.toLowerCase()}</small></b>
         <div class="faith">${faith.map((k, g) => (k ? `<span>${gdot(g)}${k}</span>` : '')).join('')}<span class="muted">${plural(ps.length, 'person', 'people')}</span></div>
@@ -314,7 +338,7 @@ window.HALLOW_APP = function (THREE, libs) {
         l.el.classList.toggle('mine', SIM.majority(W, v) === ME);
         void n;
       }
-      const s = view.project(v.x, view.heightAt(v.x, v.z) + 2.2, v.z);
+      const s = view.project(v.x, view.heightAt(v.x, v.z) + 3.2, v.z);
       const show = s.on && dist < 170;
       l.el.style.display = show ? '' : 'none';
       if (show) { l.el.style.transform = `translate(${s.x | 0}px, ${s.y | 0}px) translate(-50%, -100%)`; l.el.classList.toggle('far', dist > 90); l.el.classList.toggle('hl', !!(sel && sel.d.target === 'village' && W.infl[ME][v.cell])); }
@@ -323,7 +347,7 @@ window.HALLOW_APP = function (THREE, libs) {
 
   /* ---------- what happened: messages and floating words ---------- */
   const nearMine = (x, z, r = 6) => W.villages.some((v) => v.alive && Math.hypot(v.x - x, v.z - z) < r + 5 && SIM.peopleOf(W, v).some((p) => p.god === ME));
-  const CASTWORD = { curse: 'cursed the land near', plague: 'sent a plague to', discord: 'sowed discord in', locusts: 'sent locusts to', drought: 'brought drought to', wolves: 'set wolves on', thunderstorm: 'sent a storm over', volcano: 'raised a fire mountain near', rift: 'split the ground near', bless: 'blessed', speak: 'raised a prophet in', fire_festival: 'lit a fire festival in', temple: 'built a temple in', outpost: 'sent settlers out from', omen: 'showed an omen over' };
+  const CASTWORD = { quake: 'shook the ground under', great_wave: 'sent a great wave at', blizzard: 'sent a blizzard over', flood: 'flooded the land near', gale: 'sent a gale over', spark: 'set a fire near', rats: 'sent rats into', desecrate: 'desecrated the temples of', silence: 'silenced the prophets of', dread: 'brought nightmares to', miracle_child: 'sent a miracle child to', statue: 'raised a statue in', curse: 'cursed the land near', plague: 'sent a plague to', discord: 'sowed discord in', locusts: 'sent locusts to', drought: 'brought drought to', wolves: 'set wolves on', thunderstorm: 'sent a storm over', volcano: 'raised a fire mountain near', rift: 'split the ground near', bless: 'blessed', speak: 'raised a prophet in', fire_festival: 'lit a fire festival in', temple: 'built a temple in', outpost: 'sent settlers out from', omen: 'showed an omen over' };
   const NATURE = { drought: 'A drought settles near', thunderstorm: 'A thunderstorm rolls over', wolves: 'Wolves come down from the hills near', plague: 'A sickness breaks out in' };
   function floatAt(x, z, text, cls, lift = 2.6) { const s = view.project(x, view.heightAt(x, z) + lift, z); if (s.on) AK.floatText(s.x, s.y, text, cls); }
   function onEvents(list) {
@@ -332,7 +356,7 @@ window.HALLOW_APP = function (THREE, libs) {
         case 'cast': {
           if (ev.g === ME) break;
           const v = ev.village != null ? W.villages[ev.village] : SIM.villageNear(W, ev.x, ev.z, 10);
-          if (v && CASTWORD[ev.key] && nearMine(ev.x, ev.z) && (SIM.CARDS[ev.key] && SIM.CARDS[ev.key].kind === 'Wrath' || ev.key === 'curse' || ev.key === 'speak' || ev.key === 'temple' || ev.key === 'rift' || ev.key === 'volcano')) AK.toast(`${GODS[ev.g].name} ${CASTWORD[ev.key]} ${v.name}.`, ev.key === 'temple' || ev.key === 'speak' ? '' : 'bad', 5000);
+          if (v && CASTWORD[ev.key] && nearMine(ev.x, ev.z) && (SIM.WRATH[ev.key] || ev.key === 'speak' || ev.key === 'temple' || ev.key === 'statue' || ev.key === 'miracle_child' || ev.key === 'rift' || ev.key === 'volcano')) AK.toast(`${GODS[ev.g].name} ${CASTWORD[ev.key]} ${v.name}.`, SIM.WRATH[ev.key] || ev.key === 'rift' || ev.key === 'volcano' ? 'bad' : '', 5000);
           break;
         }
         case 'granted': {
@@ -341,6 +365,7 @@ window.HALLOW_APP = function (THREE, libs) {
           else if (SIM.peopleOf(W, v).some((p) => p.god === ME)) AK.toast(`${GODS[ev.g].name} answered ${v.name}'s wish and won its unhappy people.`, '', 4500);
           break;
         }
+        case 'rainbow': case 'dread': if (ev.g === ME && ev.gain) { const v = ev.v != null ? W.villages[ev.v] : null; floatAt(v ? v.x : ev.x, v ? v.z : ev.z, `+${ev.gain} praise`, 'good', 3.2); } break;
         case 'convert': if (ev.to === ME) msgs.conv[0]++; else if (ev.from === ME) msgs.conv[1]++; break;
         case 'death': if (ev.god === ME) msgs.lost[ev.why] = (msgs.lost[ev.why] || 0) + 1; break;
         case 'found': if (ev.god === ME) AK.toast(`Your settlers founded ${W.villages[ev.v].name}.`, 'good'); else if (nearMine(W.villages[ev.v].x, W.villages[ev.v].z, 14)) AK.toast(`${GODS[ev.god].name}'s settlers founded ${W.villages[ev.v].name}.`, '', 4000); break;
@@ -424,6 +449,7 @@ window.HALLOW_APP = function (THREE, libs) {
       syncLabels(); renderHUD(false);
       if (focus && now - lastFocusDraw > 500) { lastFocusDraw = now; drawFocus(); }
     }
+    keyMove(dt);
     S.controls.update();
     view.preRender(dt);
     S.K.render(S.renderer, S.scene, S.camera, now / 1000);

@@ -13,12 +13,15 @@
   const DT = 0.1, PHASE = 60, PHASES = 12;
   const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
   const GROW_S = [1, 1.15, 0.8, 0], BIRTH_S = [1, 0.7, 0.3, 0];
-  const SPEED = 1.6, HOUSE_CAP = 4, GAP = 10, SICK_DIE = 45, HAND_MAX = 7, DRAW = 3;
-  const WILD = 0, FIELD = 1, ASH = 2, CRACK = 3;
+  // the world moves at an easy pace: people stroll, work takes a while, fires creep
+  const SPEED = 0.85, HOUSE_CAP = 4, GAP = 16, SICK_DIE = 60, HAND_MAX = 7, DRAW = 3;
+  // fields are 3 by 3 patches of ground, planted and harvested together
+  const FB = 3;
+  const WILD = 0, FIELD = 1, ASH = 2, CRACK = 3, WALL = 4;
   const LEVELS = [
-    { name: 'Outpost', reach: 16, power: 1, houses: 4, site: 6 },
-    { name: 'Village', reach: 24, power: 1.45, houses: 9, site: 8.5 },
-    { name: 'Town', reach: 32, power: 2, houses: 16, site: 11 },
+    { name: 'Outpost', reach: 22, power: 1, houses: 4, site: 8, farms: 4 },
+    { name: 'Village', reach: 32, power: 1.45, houses: 9, site: 12, farms: 9 },
+    { name: 'Town', reach: 42, power: 2, houses: 16, site: 16, farms: 14 },
   ];
   const GODS = [
     { name: 'You', color: '#ffd23e', way: 'kind' },
@@ -33,8 +36,8 @@
   const praiseOf = (m) => (m >= 4.5 ? 2 : m >= 3.5 ? 1 : m >= 2.5 ? 0.5 : 0);
   // the three powers every god has, paid in praise
   const POWERS = {
-    bless: { name: 'Bless', cost: 4, target: 'area', r: 4.5, short: 'Crops ripen, the sick are cured, wonder for your people. Unhappy people of other gods may turn to you.', text: 'Life flourishes: crops ripen, forests and fields grow back, fires go out and the sick are cured. People of other gods who are struggling may turn to you.' },
-    curse: { name: 'Curse', cost: 5, target: 'area', r: 3.5, short: 'Crops, trees and animals turn to ash; people fall sick and die unless cured.', text: 'All life in the circle turns to ash: crops, trees and animals. People there fall sick, and the sick die if nobody cures them.' },
+    bless: { name: 'Bless', cost: 4, target: 'area', r: 6, short: 'Crops ripen, the sick are cured, wonder for your people. Unhappy people of other gods may turn to you.', text: 'Life flourishes: crops ripen, forests and fields grow back, fires go out and the sick are cured. People of other gods who are struggling may turn to you.' },
+    curse: { name: 'Curse', cost: 5, target: 'area', r: 4.5, short: 'Crops, trees and animals turn to ash; people fall sick and die unless cured.', text: 'All life in the circle turns to ash: crops, trees and animals. People there fall sick, and the sick die if nobody cures them.' },
     speak: { name: 'Speak', cost: 6, target: 'person', short: 'One person becomes your prophet and preaches your faith.', text: 'Speak to one person: they become your prophet and preach your faith in their village. Costs more for someone who worships another god.' },
   };
   // the cards. kind: Village, Earth, Sky, Life, Wrath. target: village, area (r), point, line.
@@ -53,24 +56,64 @@
     missionaries: { name: 'Missionaries', kind: 'Village', cost: 5, target: 'village', text: 'Two of your believers walk to this village and preach there for a season.' },
     rift: { name: 'Rift', kind: 'Earth', cost: 6, target: 'line', text: 'Draw a line: the ground cracks open along it. Nobody can cross, trees and houses fall in, and water may pour into it.' },
     uplift: { name: 'Uplift', kind: 'Earth', cost: 5, target: 'area', r: 6, text: 'An earthquake pushes the ground up into a hill. Rivers find new ways round it.' },
-    sink: { name: 'Sinkhole', kind: 'Earth', cost: 5, target: 'area', r: 4, text: 'An earthquake drops the ground into a hollow. Water gathers there.' },
+    sink: { name: 'Sinkhole', kind: 'Earth', cost: 5, target: 'area', r: 5, text: 'An earthquake drops the ground into a hollow. Water gathers there.' },
     channel: { name: 'Carve River', kind: 'Earth', cost: 5, target: 'line', text: 'Draw a line: a channel is carved along it. Downhill, water follows it to new fields.' },
-    landslide: { name: 'Landslide', kind: 'Earth', cost: 4, target: 'area', r: 2.6, text: 'A hillside slumps into a mound. Across a river, it dams the water into a lake.' },
+    landslide: { name: 'Landslide', kind: 'Earth', cost: 4, target: 'area', r: 3.2, text: 'A hillside slumps into a mound. Across a river, it dams the water into a lake.' },
     volcano: { name: 'Fire Mountain', kind: 'Earth', cost: 11, target: 'area', r: 5, text: 'A volcano bursts up. Everything around it burns, then the ash makes rich fields.' },
-    rain: { name: 'Rain', kind: 'Sky', cost: 4, target: 'area', r: 7, text: 'Rain for a while: crops grow three times as fast, fires go out and villages fill their water.' },
-    drought: { name: 'Drought', kind: 'Sky', cost: 6, target: 'area', r: 8, text: 'A long dry spell: crops wither, streams are no use for water, and fires spread fast.' },
-    thunderstorm: { name: 'Thunderstorm', kind: 'Sky', cost: 5, target: 'area', r: 7, text: 'Lightning strikes again and again: trees and fields catch fire.' },
-    omen: { name: 'Omen in the Sky', kind: 'Sky', cost: 5, target: 'area', r: 12, text: 'A sign in the sky. Your believers who see it are full of wonder; unhappy people of other gods may turn to you.' },
-    herds: { name: 'Herds', kind: 'Life', cost: 3, target: 'area', r: 5, text: 'Deer and rabbits come to the land: meat for hunters.' },
-    bloom: { name: 'Bloom', kind: 'Life', cost: 4, target: 'area', r: 6, text: 'Forest springs up on open ground and ash: wood for building and warmth.' },
-    fertile: { name: 'Fertile Soil', kind: 'Life', cost: 4, target: 'area', r: 6, text: 'For a while, crops here grow twice and a half as fast.' },
+    rain: { name: 'Rain', kind: 'Sky', cost: 4, target: 'area', r: 9, text: 'Rain for a while: crops grow three times as fast, fires go out and villages fill their water.' },
+    drought: { name: 'Drought', kind: 'Sky', cost: 6, target: 'area', r: 10, text: 'A long dry spell: crops wither, streams are no use for water, and fires spread fast.' },
+    thunderstorm: { name: 'Thunderstorm', kind: 'Sky', cost: 5, target: 'area', r: 9, text: 'Lightning strikes again and again: trees and fields catch fire.' },
+    omen: { name: 'Omen in the Sky', kind: 'Sky', cost: 5, target: 'area', r: 14, text: 'A sign in the sky. Your believers who see it are full of wonder; unhappy people of other gods may turn to you.' },
+    herds: { name: 'Herds', kind: 'Life', cost: 3, target: 'area', r: 6, text: 'Deer and rabbits come to the land: meat for hunters.' },
+    bloom: { name: 'Bloom', kind: 'Life', cost: 4, target: 'area', r: 7, text: 'Forest springs up on open ground and ash: wood for building and warmth.' },
+    fertile: { name: 'Fertile Soil', kind: 'Life', cost: 4, target: 'area', r: 8, text: 'For a while, crops here grow twice and a half as fast.' },
     wolves: { name: 'Wolf Pack', kind: 'Wrath', cost: 5, target: 'point', r: 1.5, text: 'Three hungry wolves appear. They hunt deer and rabbits, and people when they are hungry enough.' },
-    locusts: { name: 'Locusts', kind: 'Wrath', cost: 5, target: 'area', r: 5, text: 'A swarm eats every crop it passes over.' },
+    locusts: { name: 'Locusts', kind: 'Wrath', cost: 5, target: 'area', r: 6, text: 'A swarm eats every crop it passes over.' },
     plague: { name: 'Plague', kind: 'Wrath', cost: 7, target: 'village', text: 'Three people fall sick, and the sickness spreads to those near them. The sick die unless they are cured.' },
     discord: { name: 'Discord', kind: 'Wrath', cost: 5, target: 'village', text: 'People who do not worship you quarrel: they feel unsafe and lose their wonder, and some leave.' },
+    // more for the villages
+    market: { name: 'Market Day', kind: 'Village', cost: 4, target: 'village', text: 'Traders come to the square: the village gains 8 food and 8 wood, and everyone there is full of wonder.' },
+    healer: { name: "Healer's Hut", kind: 'Village', cost: 5, target: 'village', text: 'A healer settles here: the sick get well by themselves, and sickness does not spread from them.' },
+    mill: { name: 'Windmill', kind: 'Village', cost: 6, target: 'village', text: 'A windmill grinds the grain: every harvest here brings half as much food again.' },
+    irrigation: { name: 'Irrigation', kind: 'Village', cost: 4, target: 'village', text: "Ditches from the nearest water: this village's crops grow as fast as if they stood by a river." },
+    statue: { name: 'Statue of You', kind: 'Village', cost: 7, target: 'village', text: 'A statue of you in the square: your believers in and around this village are always full of wonder.' },
+    wedding: { name: 'Wedding', kind: 'Village', cost: 4, target: 'village', text: 'Two families join: the whole village dances, and two children are born.' },
+    storytellers: { name: 'Storytellers', kind: 'Village', cost: 4, target: 'village', text: 'Old stories of you are told: your believers here are full of wonder, and unhappy people of other gods here may turn to you.' },
+    lanterns: { name: 'Lantern Night', kind: 'Village', cost: 5, target: 'village', text: 'Lanterns float up into the dark: wonder for everyone here, and unhappy people in the villages round about may turn to you.' },
+    miracle_child: { name: 'Miracle Child', kind: 'Village', cost: 7, target: 'village', text: 'A child is born here who is your prophet from the first day.' },
+    road: { name: 'Road', kind: 'Village', cost: 3, target: 'line', text: 'Draw a road: people walk twice as fast along it, and cross rivers on it.' },
+    wall: { name: 'Stone Wall', kind: 'Village', cost: 5, target: 'line', text: 'Draw a wall: nobody can cross it, not people and not wolves.' },
+    woodpile: { name: 'Woodpile', kind: 'Village', cost: 2, target: 'village', text: '12 wood for the village: for new houses and warm hearths in winter.' },
+    // more for the land
+    quake: { name: 'Earthquake', kind: 'Earth', cost: 6, target: 'area', r: 7, text: 'The ground shakes: houses fall, and people are thrown down and afraid for a long while.' },
+    level: { name: 'Level Ground', kind: 'Earth', cost: 4, target: 'area', r: 7, text: 'The ground here is smoothed flat: easier walking, and good farming.' },
+    raise_land: { name: 'Land from the Sea', kind: 'Earth', cost: 7, target: 'area', r: 6, text: 'New ground rises from the sea along the shore here.' },
+    spring: { name: 'Hot Spring', kind: 'Earth', cost: 4, target: 'point', r: 1.5, text: 'Warm water bubbles up: fresh water, and wonder for everyone who lives near it.' },
+    great_wave: { name: 'Great Wave', kind: 'Earth', cost: 7, target: 'area', r: 8, text: 'A wave sweeps in from the sea: fields and houses near the shore are washed away.' },
+    // more weather
+    sunshine: { name: 'Sunshine', kind: 'Sky', cost: 3, target: 'area', r: 9, text: 'Long warm days: crops grow twice as fast for a while, and your believers are cheerful.' },
+    blizzard: { name: 'Blizzard', kind: 'Sky', cost: 6, target: 'area', r: 10, text: 'A freezing storm: crops stop growing, hearths burn wood fast, and people without warm homes fall sick.' },
+    rainbow: { name: 'Rainbow', kind: 'Sky', cost: 4, target: 'area', r: 10, text: 'Everyone under it is full of wonder, and you gain 1 praise now for every 2 of your believers there.' },
+    star_fall: { name: 'Falling Star', kind: 'Sky', cost: 5, target: 'point', r: 2, text: 'A star falls here: a small crater and a fire, and wonder for everyone who sees it, of every faith.' },
+    flood: { name: 'Flood', kind: 'Sky', cost: 6, target: 'area', r: 7, text: 'The rivers burst their banks: fields near the water are ruined, and houses beside it washed away.' },
+    gale: { name: 'Gale', kind: 'Sky', cost: 5, target: 'area', r: 9, text: 'A great wind: people are knocked down, roofs blow off, fires leap, and fallen trees give wood.' },
+    // more living things
+    flock: { name: 'Flock of Sheep', kind: 'Life', cost: 4, target: 'point', r: 3, text: 'Six sheep graze here: the nearest village gets milk and wool from them every day. Wolves love them.' },
+    shoal: { name: 'Fish Shoal', kind: 'Life', cost: 3, target: 'area', r: 10, text: 'Fish crowd the water: fishers here catch three times as much for a while.' },
+    herbs: { name: 'Healing Herbs', kind: 'Life', cost: 4, target: 'area', r: 6, text: 'Herbs spring up: for a while, the sick here get well by themselves.' },
+    grove: { name: 'Sacred Grove', kind: 'Life', cost: 6, target: 'point', r: 2, text: 'A great tree grows here: your believers who live near it are always full of wonder.' },
+    // more wrath
+    spark: { name: 'Spark', kind: 'Wrath', cost: 3, target: 'point', r: 1, text: 'A fire starts here.' },
+    rats: { name: 'Rats', kind: 'Wrath', cost: 5, target: 'village', text: "Rats swarm the stores: the village's food is eaten away over half a season." },
+    desecrate: { name: 'Desecrate', kind: 'Wrath', cost: 7, target: 'village', text: 'The temples of other gods here crumble.' },
+    silence: { name: 'Silence', kind: 'Wrath', cost: 4, target: 'village', text: 'Prophets of other gods here lose their voice.' },
+    dread: { name: 'Dread', kind: 'Wrath', cost: 4, target: 'village', text: 'Nightmares: your believers here pray out of fear (1 praise each, now), but everyone here feels unsafe for a while.' },
   };
-  const DECK = { fire_festival: 3, harvest_feast: 3, raise_houses: 4, granary: 2, well: 3, temple: 3, dock: 2, palisade: 2, outpost: 4, grow: 3, call: 1, missionaries: 2, rift: 3, uplift: 2, sink: 2, channel: 2, landslide: 2, volcano: 1, rain: 4, drought: 2, thunderstorm: 2, omen: 2, herds: 3, bloom: 3, fertile: 3, wolves: 2, locusts: 2, plague: 2, discord: 2 };
-  const WRATH = { curse: 1, wolves: 1, locusts: 1, plague: 1, discord: 1, drought: 1, thunderstorm: 1 };
+  const DECK = { fire_festival: 3, harvest_feast: 3, raise_houses: 4, granary: 2, well: 3, temple: 3, dock: 2, palisade: 2, outpost: 4, grow: 3, call: 1, missionaries: 2, rift: 3, uplift: 2, sink: 2, channel: 2, landslide: 2, volcano: 1, rain: 4, drought: 2, thunderstorm: 2, omen: 2, herds: 3, bloom: 3, fertile: 3, wolves: 2, locusts: 2, plague: 2, discord: 2,
+    market: 3, healer: 2, mill: 2, irrigation: 2, statue: 1, wedding: 2, storytellers: 2, lanterns: 2, miracle_child: 1, road: 3, wall: 2, woodpile: 2,
+    quake: 2, level: 2, raise_land: 1, spring: 2, great_wave: 1, sunshine: 3, blizzard: 2, rainbow: 2, star_fall: 2, flood: 2, gale: 2,
+    flock: 3, shoal: 2, herbs: 2, grove: 1, spark: 3, rats: 2, desecrate: 1, silence: 2, dread: 2 };
+  const WRATH = { curse: 1, wolves: 1, locusts: 1, plague: 1, discord: 1, drought: 1, thunderstorm: 1, quake: 1, great_wave: 1, blizzard: 1, flood: 1, gale: 1, spark: 1, rats: 1, desecrate: 1, silence: 1, dread: 1 };
   const WISHES = {
     heal: { text: 'Heal our sick', reward: 6 },
     water: { text: 'Fresh water', reward: 6 },
@@ -89,7 +132,7 @@
   /* ---------- a new world ---------- */
   function newWorld(seed, o = {}) {
     const L = LAND.create(seed), N = L.N, n = N * N;
-    const W = { seed, L, N, n, t: 0, phase: 0, phaseT: 0, season: 0, over: false, rng: LAND.rng(LAND.hash(seed, 4242)), names: LAND.namer(seed), events: [], ver: 0, groundVer: 0, terrainVer: 0 };
+    const W = { seed, L, N, n, t: 0, phase: 0, phaseT: 0, season: 0, over: false, rng: LAND.rng(LAND.hash(seed, 4242)), names: LAND.namer(seed), events: [], ver: 0, groundVer: 0, terrainVer: 0, fieldVer: 0 };
     W.ground = new Uint8Array(n); W.grow = new Float32Array(n); W.wood = new Float32Array(n); W.forest = new Uint8Array(n);
     W.fire = new Float32Array(n); W.fert = new Float32Array(n); W.ashT = new Float32Array(n); W.claim = new Int32Array(n).fill(-1);
     W.vown = new Int16Array(n).fill(-1); W.vbest = new Float32Array(n); W.wet = new Uint8Array(n); W.site = new Uint8Array(n);
@@ -104,7 +147,8 @@
       const f = L.forest[i];
       if (f > fcut) { W.forest[i] = 1; W.wood[i] = Math.min(1, 0.45 + f * 0.6); }
     }
-    W.fields = new Set(); W.burning = new Set(); W.ash = new Set(); W.lines = [];
+    W.fields = new Set(); W.burning = new Set(); W.ash = new Set(); W.lines = []; W.lineVer = 0;
+    W.road = new Uint8Array(n); W.spring = new Uint8Array(n); W.springs = []; W.wonders = [];
     W.gods = GODS.slice(0, o.gods || 4).map((g, k) => ({ id: k, name: g.name, color: g.color, way: g.way, cpu: k > 0 || !!o.allCpu, praise: 10, hand: [], uses: {}, done: false, nextT: 3 + k, idle: 0, spent: 0, earned: 0, wishes: 0 }));
     W.infl = W.gods.map(() => new Uint8Array(n));
     W.villages = []; W.people = []; W.animals = []; W.effects = []; W.nextId = 1;
@@ -130,11 +174,11 @@
     }
     while (g.hand.length > HAND_MAX) W.discard.push(g.hand.shift());
   }
-  const walkable = (W, i) => i >= 0 && !W.L.sea[i] && W.L.lake[i] < 0 && W.ground[i] !== CRACK;
+  const walkable = (W, i) => i >= 0 && !W.L.sea[i] && W.L.lake[i] < 0 && W.ground[i] < CRACK;
   const cellAt = (W, x, z) => LAND.cellAt(W.L, x, z);
   const dist = (ax, az, bx, bz) => Math.hypot(ax - bx, az - bz);
   const ev = (W, e) => { W.events.push(e); };
-  const freshWater = (W, i) => W.L.riverOf[i] >= 0 || W.L.lake[i] >= 0;
+  const freshWater = (W, i) => W.L.riverOf[i] >= 0 || W.L.lake[i] >= 0 || W.spring[i] === 1;
   // which cells are close to fresh water (crops there grow faster)
   function wetMap(W) {
     const { L, N, n } = W, d = new Uint8Array(n).fill(255), q = [];
@@ -173,7 +217,7 @@
         const dh = h[j] - hi;
         let c = ND[k] + (dh > 0 ? UP * dh : -DOWN * dh);
         c *= TF[biome[j]] || 1;
-        if (riv[j] >= 0) c *= 1.6;
+        if (W.road[j]) c *= 0.5; else if (riv[j] >= 0) c *= 1.6;
         if (W.fire[j] > 0) c *= 4;
         const nd = d + c; if (nd > reach) continue;
         if (SMARK[j] !== gen || nd < SDIST[j]) { SMARK[j] = gen; SDIST[j] = nd; push(nd, j); if (par) par[j] = i; }
@@ -228,14 +272,41 @@
       }
       for (const h of v.houses) W.site[h.cell] = 1;
       W.site[v.cell] = 1;
-      // land fit for fields: open, not too steep, near enough to walk to
-      v.plots = v.land.filter((c) => v.cost[c] <= LEVELS[v.level].reach * 0.75 && v.cost[c] > 1.5 && plotOK(W, c));
+      // land fit for fields: patches of open ground in a ring outside the houses, near enough to walk to
+      const lv = LEVELS[v.level], N = W.N;
+      v.plots = v.land.filter((c) => {
+        if ((c % N) % FB !== 1 && (c % N) !== N - 1 || ((c / N) | 0) % FB !== 1 && ((c / N) | 0) !== N - 1) return false;
+        if (v.cost[c] > lv.reach * 0.85 || v.cost[c] < lv.site * 0.7) return false;
+        let ok = 0; for (const j of blockCells(W, c)) { if (W.site[j] === 1) return false; if (plotOK(W, j) && walkable(W, j)) ok++; }
+        return ok >= 6;
+      });
     }
   }
   const plotOK = (W, c) => { const b = W.L.biome[c]; return (b === B.MEADOW || b === B.HEATH || b === B.MARSH || b === B.FOREST) && W.L.riverOf[c] < 0 && W.ground[c] !== CRACK; };
   function nextTo(W, c, test) { const N = W.N, x = c % N, y = (c / N) | 0; for (let k = 0; k < 8; k++) { const nx = x + NX[k], ny = y + NY[k]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue; if (test(ny * N + nx)) return true; } return false; }
   const nextToWater = (W, c) => nextTo(W, c, (j) => W.L.sea[j] || W.L.lake[j] >= 0);
   const nextToLake = (W, c) => nextTo(W, c, (j) => W.L.lake[j] >= 0);
+  // fields: the island is ruled into 3 by 3 patches; a field is a patch that has been planted
+  function blockOf(W, c) { const N = W.N, x = c % N, y = (c / N) | 0; return Math.min(N - 1, Math.floor(y / FB) * FB + 1) * N + Math.min(N - 1, Math.floor(x / FB) * FB + 1); }
+  function blockCells(W, k) {
+    const N = W.N, x = k % N, y = (k / N) | 0, out = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const nx = x + dx, ny = y + dy; if (nx >= 0 && ny >= 0 && nx < N && ny < N) out.push(ny * N + nx); }
+    return out;
+  }
+  // every planted patch, with its cells (rebuilt only when a field is planted or lost)
+  function farms(W) {
+    if (W._fb && W._fbVer === W.fieldVer) return W._fb;
+    const m = new Map();
+    for (const c of W.fields) { const k = blockOf(W, c); let a = m.get(k); if (!a) { a = []; m.set(k, a); } a.push(c); }
+    W._fb = m; W._fbVer = W.fieldVer;
+    return m;
+  }
+  const farmOwner = (W, k, cells) => (W.vown[k] >= 0 ? W.vown[k] : W.vown[cells[0]]);
+  const ripeShare = (W, cells) => { let r = 0; for (const c of cells) if (W.grow[c] >= 1) r++; return r / cells.length; };
+  const meanGrow = (W, cells) => { let g = 0; for (const c of cells) g += W.grow[c]; return g / cells.length; };
+  const sowable = (W, v, c) => (W.ground[c] === WILD || W.ground[c] === ASH) && W.wood[c] < 0.25 && !W.site[c] && W.fire[c] <= 0 && W.vown[c] === v.id && plotOK(W, c) && walkable(W, c);
+  // how many fields a village has, and how many are ripe
+  function farmsOf(W, v) { let n = 0, ripe = 0; for (const [k, cells] of farms(W)) { if (farmOwner(W, k, cells) !== v.id) continue; n++; if (ripeShare(W, cells) >= 0.6) ripe++; } return { n, ripe }; }
 
   /* ---------- villages ---------- */
   function homes(W) {
@@ -263,7 +334,13 @@
       for (let h = 0; h < 3; h++) addHouse(W, v);
       // a few fields already in the ground
       let planted = 0;
-      for (const pc of v.plots) { if (planted >= 7) break; if (W.wood[pc] > 0.3 || W.site[pc]) continue; plant(W, pc); W.grow[pc] = 0.15 + W.rng() * 0.7; planted++; }
+      for (const k of v.plots) {
+        if (planted >= 3) break;
+        const cells = blockCells(W, k).filter((c) => W.vown[c] === v.id && plotOK(W, c) && walkable(W, c) && !W.site[c]); if (cells.length < 6) continue;
+        const g0 = 0.15 + W.rng() * 0.7;
+        for (const c of cells) { plant(W, c); W.grow[c] = g0; W.wood[c] = 0; W.forest[c] = 0; }
+        planted++;
+      }
     };
     chosen.forEach((c, k) => {
       const v = addVillage(W, c, 1);
@@ -277,7 +354,7 @@
       let best = -1, bs = 1e9;
       for (let k = 0; k < cand.length; k += 2) {
         const c = cand[k], dh = chosen.map((q) => gd(c, q)).sort((a, b) => a - b), dmin = Math.min(dh[0], ...shared.map((q) => gd(c, q)));
-        if (dmin < 22) continue;
+        if (dmin < 28) continue;
         const sc = dh[0] + dh[1] + Math.abs(dh[0] - dh[1]) * 0.6 + W.rng() * 4;
         if (sc < bs) { bs = sc; best = c; }
       }
@@ -300,9 +377,9 @@
     const lim = LEVELS[v.level].site, N = W.N;
     for (const c of v.land) {
       if (v.cost[c] > lim) break;
-      if (v.cost[c] < 1.6 || W.site[c] || W.ground[c] !== WILD && W.ground[c] !== ASH || W.L.riverOf[c] >= 0 || W.fire[c] > 0) continue;
+      if (v.cost[c] < 2.6 || W.site[c] || W.ground[c] !== WILD && W.ground[c] !== ASH || W.L.riverOf[c] >= 0 || W.fire[c] > 0) continue;
       let ok = true; const x = c % N, y = (c / N) | 0;
-      for (let dy = -2; dy <= 2 && ok; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y + dy) * N + x + dx; if (j >= 0 && j < W.n && W.site[j]) { ok = false; break; } }
+      for (let dy = -3; dy <= 3 && ok; dy++) for (let dx = -3; dx <= 3; dx++) { const j = (y + dy) * N + x + dx; if (j >= 0 && j < W.n && (W.site[j] || dx * dx + dy * dy <= 2 && W.ground[j] === FIELD)) { ok = false; break; } }
       if (ok) return c;
     }
     return -1;
@@ -310,8 +387,8 @@
   function addHouse(W, v, cell) {
     const c = cell != null ? cell : houseSite(W, v); if (c < 0) return null;
     if (v.houses.length >= LEVELS[v.level].houses) return null;
-    W.site[c] = 1; if (W.ground[c] === FIELD) { W.ground[c] = WILD; W.fields.delete(c); }
-    clearAround(W, c, 1); clearAround(W, v.cell, 2);
+    W.site[c] = 1; if (W.ground[c] === FIELD) { W.ground[c] = WILD; W.fields.delete(c); W.fieldVer++; }
+    clearAround(W, c, 1); clearAround(W, v.cell, 3);
     const h = { cell: c, x: W.CX[c], z: W.CZ[c], rot: (LAND.hash(c, 3) % 628) / 100, people: [] };
     v.houses.push(h); v.ver++; W.groundVer++;
     return h;
@@ -340,9 +417,10 @@
   function majority(W, v) { let best = -1, bv = 0, tie = false; v.faith.forEach((c, g) => { if (c > bv) { bv = c; best = g; tie = false; } else if (c === bv && c > 0) tie = true; }); return tie ? -1 : best; }
 
   /* ---------- the ground: fields, forest, fire, ash ---------- */
-  function plant(W, c) { W.ground[c] = FIELD; W.grow[c] = 0.02; W.wood[c] = 0; W.fields.add(c); W.ash.delete(c); W.groundVer++; }
-  function ignite(W, c, t = 7) { if (!walkable(W, c) || W.fire[c] > 0) return; W.fire[c] = t + W.rng() * 4; W.burning.add(c); W.groundVer++; }
+  function plant(W, c) { W.ground[c] = FIELD; W.grow[c] = 0.02; W.wood[c] = 0; W.fields.add(c); W.ash.delete(c); W.groundVer++; W.fieldVer++; }
+  function ignite(W, c, t = 11) { if (!walkable(W, c) || W.fire[c] > 0) return; W.fire[c] = t + W.rng() * 6; W.burning.add(c); W.groundVer++; }
   function toAsh(W, c) {
+    if (W.ground[c] === FIELD) W.fieldVer++;
     W.ground[c] = ASH; W.grow[c] = 0; W.wood[c] = 0; W.ashT[c] = 0; W.fields.delete(c); W.ash.add(c); W.groundVer++;
   }
   const fuel = (W, c) => {
@@ -355,10 +433,13 @@
   function groundStep(W, dt) {
     const s = W.season, gs = GROW_S[s];
     for (const c of W.fields) {
-      if (W.ground[c] !== FIELD) { W.fields.delete(c); continue; }
-      let g = (1 / 55) * gs * (W.wet[c] ? 1.25 : 0.75) * (W.fert[c] > 0 ? 2.5 : 1);
+      if (W.ground[c] !== FIELD) { W.fields.delete(c); W.fieldVer++; continue; }
+      const vo = W.vown[c], wet = W.wet[c] || (vo >= 0 && W.villages[vo].builds.irrigation);
+      let g = (1 / 55) * gs * (wet ? 1.25 : 0.75) * (W.fert[c] > 0 ? 2.5 : 1);
+      if (W.effects.length && inEffect(W, 'sun', c)) g *= 2;
       if (inEffect(W, 'rain', c)) g *= 3;
       if (inEffect(W, 'drought', c)) g = -0.012;
+      if (W.effects.length && inEffect(W, 'blizzard', c)) g = -0.004;
       W.grow[c] = Math.max(0, Math.min(1, W.grow[c] + g * dt));
     }
     if (W.fertCells) for (const c of W.fertCells) { W.fert[c] -= dt; if (W.fert[c] <= 0) { W.fert[c] = 0; W.fertCells.delete(c); } }
@@ -374,17 +455,18 @@
         const k = (kk + k0) % 8, nx = x + NX[k], ny = y + NY[k]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
         const j = ny * N + nx; if (W.fire[j] > 0) continue;
         const f = fuel(W, j); if (!f) continue;
-        const p = 0.02 * f * dry * (inEffect(W, 'drought', j) ? 2.5 : 1) * dt;
+        const p = 0.011 * f * dry * (inEffect(W, 'drought', j) ? 2.5 : 1) * (inEffect(W, 'gale', j) ? 3 : 1) * dt;
         if (W.rng() < p) ignite(W, j);
       }
     }
     for (const c of [...W.ash]) {
       if (W.ground[c] !== ASH) { W.ash.delete(c); continue; }
       W.ashT[c] += dt;
-      if (W.ashT[c] > 45 && W.fire[c] <= 0) { W.ground[c] = WILD; W.ash.delete(c); setFert(W, c, 50); W.groundVer++; }
+      if (W.ashT[c] > 70 && W.fire[c] <= 0) { W.ground[c] = WILD; W.ash.delete(c); setFert(W, c, 50); W.groundVer++; }
     }
     W.groundVer++;
   }
+  const shoalAt = (W, v) => (v.shoreCell >= 0 && inEffect(W, 'shoal', v.shoreCell) ? 3 : 1);
   function setFert(W, c, t) { if (!W.fertCells) W.fertCells = new Set(); W.fert[c] = Math.max(W.fert[c], t); W.fertCells.add(c); }
 
   /* ---------- effects that last a while: rain, drought, storms, locust swarms ---------- */
@@ -402,7 +484,7 @@
       } else if (e.kind === 'storm') {
         e.next = (e.next || 0) - dt;
         if (e.next <= 0) {
-          e.next = 1.6 + W.rng() * 2;
+          e.next = 2.6 + W.rng() * 3;
           const a = W.rng() * 6.28, d = Math.sqrt(W.rng()) * e.r, x = e.x + Math.cos(a) * d, z = e.z + Math.sin(a) * d, c = cellAt(W, x, z);
           ev(W, { type: 'bolt', x, z });
           if (walkable(W, c) && fuel(W, c) > 0.1) ignite(W, c);
@@ -411,7 +493,7 @@
         }
       } else if (e.kind === 'locusts') {
         e.a = (e.a || W.rng() * 6.28) + (W.rng() - 0.5) * 0.8;
-        const nx = e.x + Math.cos(e.a) * 1.4 * dt, nz = e.z + Math.sin(e.a) * 1.4 * dt;
+        const nx = e.x + Math.cos(e.a) * 0.8 * dt, nz = e.z + Math.sin(e.a) * 0.8 * dt;
         if (dist(nx, nz, e.ox, e.oz) < e.r) { e.x = nx; e.z = nz; } else e.a += Math.PI * 0.7;
         const c0 = cellAt(W, e.x, e.z), N = W.N, x0 = c0 % N, y0 = (c0 / N) | 0;
         for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < W.n && W.ground[j] === FIELD) W.grow[j] = Math.max(0, W.grow[j] - 0.6 * dt); }
@@ -440,24 +522,25 @@
       i++;
     }
   }
-  const ASPEED = { rabbit: 1.3, deer: 1.5, wolf: 1.2 };
+  const ASPEED = { rabbit: 0.7, deer: 0.8, wolf: 0.65, sheep: 0.4, rat: 0.6 };
   function animalStep(W, a, dt) {
     a.px = a.x; a.pz = a.z; a.t += dt;
+    if (a.life != null) { a.life -= dt; if (a.life <= 0) { a.dead = true; return; } }
     let speed = ASPEED[a.k];
     if (a.k === 'wolf') {
-      a.hunger = Math.min(1, a.hunger + dt / 70);
-      if (a.hunger >= 1) { a.starveT += dt; if (a.starveT > 40) { a.dead = true; return; } } else a.starveT = 0;
+      a.hunger = Math.min(1, a.hunger + dt / 100);
+      if (a.hunger >= 1) { a.starveT += dt; if (a.starveT > 60) { a.dead = true; return; } } else a.starveT = 0;
       if (a.hunger > 0.4) {
         // hunt: the nearest prey; people only when starving, and never inside a palisade
         let prey = null, pd = 12;
-        for (const b of W.animals) { if (b.dead || b.k === 'wolf') continue; const d = dist(a.x, a.z, b.x, b.z); if (d < pd) { pd = d; prey = b; } }
+        for (const b of W.animals) { if (b.dead || b.k === 'wolf' || b.k === 'rat') continue; const d = dist(a.x, a.z, b.x, b.z); if (d < pd) { pd = d; prey = b; } }
         if (a.hunger > 0.75) for (const p of W.people) {
           if (p.dead) continue; const d = dist(a.x, a.z, p.x, p.z); if (d >= Math.min(pd, 7)) continue;
-          const v = W.villages[p.v]; if (v.builds.palisade && dist(p.x, p.z, v.x, v.z) < 5) continue;
+          const v = W.villages[p.v]; if (v.builds.palisade && dist(p.x, p.z, v.x, v.z) < 9) continue;
           pd = d; prey = p;
         }
         if (prey) {
-          a.tx = prey.x; a.tz = prey.z; speed = 2.3;
+          a.tx = prey.x; a.tz = prey.z; speed = 1.25;
           if (pd < 0.5) {
             if (prey.k) prey.dead = true; else die(W, prey, 'killed by wolves');
             a.hunger = 0;
@@ -467,16 +550,18 @@
     } else {
       // flee from wolves and people
       for (const b of W.animals) if (b.k === 'wolf' && !b.dead && dist(a.x, a.z, b.x, b.z) < 4) { a.tx = a.x + (a.x - b.x) * 2; a.tz = a.z + (a.z - b.z) * 2; speed *= 1.8; break; }
-      // breed in spring and summer
+      // breed in spring and summer (sheep and rats do not breed here)
       const cap = a.k === 'rabbit' ? 90 : 40, rate = a.k === 'rabbit' ? 1 / 70 : 1 / 160;
-      if (W.season < 2 && W.rng() < rate * dt && W.animals.length < 220 && W.animals.filter((b) => b.k === a.k).length < cap) spawnAnimals(W, a.k, 1, a.x, a.z, 1);
+      if ((a.k === 'rabbit' || a.k === 'deer') && W.season < 2 && W.rng() < rate * dt && W.animals.length < 220 && W.animals.filter((b) => b.k === a.k).length < cap) spawnAnimals(W, a.k, 1, a.x, a.z, 1);
       // rabbits nibble crops
       if (a.k === 'rabbit') { const c = cellAt(W, a.x, a.z); if (W.ground[c] === FIELD) W.grow[c] = Math.max(0, W.grow[c] - 0.02 * dt); }
     }
     if (a.k === 'wolf' && W.season === 0 && a.hunger < 0.3 && W.rng() < dt / 400 && W.animals.filter((b) => b.k === 'wolf').length < 9) spawnAnimals(W, 'wolf', 1, a.x, a.z, 1);
     const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.hypot(dx, dz);
-    if (d < 0.2 || W.rng() < dt / 6) {
+    if (d < 0.2 || W.rng() < dt / 10) {
       const ang = W.rng() * 6.28, r = 1.5 + W.rng() * 4; a.tx = a.x + Math.cos(ang) * r; a.tz = a.z + Math.sin(ang) * r;
+      // sheep keep to their pasture, rats to the village stores
+      if (a.hx != null && dist(a.tx, a.tz, a.hx, a.hz) > (a.k === 'rat' ? 3 : 5)) { const r2 = W.rng() * (a.k === 'rat' ? 2.5 : 4); a.tx = a.hx + Math.cos(ang) * r2; a.tz = a.hz + Math.sin(ang) * r2; }
       if (a.k === 'rabbit' && W.rng() < 0.4) { a.tx = a.x; a.tz = a.z; } // sit a while
       return;
     }
@@ -512,7 +597,7 @@
     // never walk into flames (unless already standing in them)
     if (W.fire[c] > 0 && !p.flee && W.fire[cellAt(W, p.x, p.z)] <= 0) { p.path = null; return true; }
     const ex = W.CX[c] + p.jx, ez = W.CZ[c] + p.jz, dx = ex - p.x, dz = ez - p.z, d = Math.hypot(dx, dz);
-    const here = cellAt(W, p.x, p.z), slow = (W.L.riverOf[here] >= 0 ? 0.55 : 1) * (p.sick > 0 ? 0.5 : 1) * (p.carry ? 0.85 : 1);
+    const here = cellAt(W, p.x, p.z), slow = (W.road[here] ? 2 : W.L.riverOf[here] >= 0 ? 0.55 : 1) * (p.sick > 0 ? 0.5 : 1) * (p.carry ? 0.85 : 1);
     const sp = SPEED * p.speedK * slow * dt;
     p.anim = 'walk';
     if (d <= sp) { p.x = ex; p.z = ez; p.pi++; if (p.pi >= p.path.length) { p.path = null; return true; } return false; }
@@ -540,26 +625,31 @@
     if (j === 'build') { const c = houseSite(W, v); if (c >= 0 && v.wood >= 4) { task(W, p, 'build', { cell: c }); W.site[c] = 2; return setPath(W, p, c); } }
     if (j === 'wood') { const c = nearest(W, v, (c) => W.wood[c] >= 0.35 && W.ground[c] === WILD && W.claim[c] < 0 && !W.site[c] && W.fire[c] <= 0); if (c >= 0) { task(W, p, 'chop', { cell: c, claim: true }); return setPath(W, p, c); } }
     if (j === 'hunt') {
-      let best = null, bd = 13;
-      for (const a of W.animals) { if (a.dead || a.k === 'wolf' || W.vown[cellAt(W, a.x, a.z)] !== v.id) continue; const d = dist(a.x, a.z, p.x, p.z); if (d < bd) { bd = d; best = a; } }
+      let best = null, bd = 18;
+      for (const a of W.animals) { if (a.dead || a.k === 'wolf' || a.k === 'sheep' || a.k === 'rat' || W.vown[cellAt(W, a.x, a.z)] !== v.id) continue; const d = dist(a.x, a.z, p.x, p.z); if (d < bd) { bd = d; best = a; } }
       if (best) return task(W, p, 'hunt', { prey: best.id });
     }
     if (j === 'fish' && v.shoreCell >= 0) { task(W, p, 'fish', { cell: v.shoreCell }); return setPath(W, p, v.shoreCell); }
     // farming: harvest a ripe field, else plant a new one, else tend one that is growing
-    let c = nearest(W, v, (c) => W.ground[c] === FIELD && W.grow[c] >= 1 && W.claim[c] < 0, true);
-    if (c >= 0) { task(W, p, 'harvest', { cell: c, claim: true }); return setPath(W, p, c); }
-    const nf = countFields(W, v);
-    if (nf < Math.min(36, Math.ceil((v.jobs.farm || 1) * 2.2) + 2) && W.season !== 3) {
-      c = -1; for (const pc of v.plots) if ((W.ground[pc] === WILD || W.ground[pc] === ASH) && W.wood[pc] < 0.25 && W.claim[pc] < 0 && !W.site[pc] && W.vown[pc] === v.id && W.fire[pc] <= 0) { c = pc; break; }
-      if (c >= 0) { task(W, p, 'plant', { cell: c, claim: true }); return setPath(W, p, c); }
+    const fm = farms(W), mine = [];
+    for (const [k, cells] of fm) if (farmOwner(W, k, cells) === v.id) mine.push([k, cells]);
+    const costOf = (k, cells) => { const c = v.par && v.par[k] !== -2 ? k : cells[0]; return v.par && v.par[c] !== -2 ? v.cost[c] : 99; };
+    const pick = (test) => { let best = null, bc = 1e9; for (const [k, cells] of mine) { if (W.claim[k] >= 0 || !test(cells)) continue; const cc = costOf(k, cells); if (cc < bc) { bc = cc; best = [k, cells]; } } return best; };
+    const goTo = (k, cells) => (walkable(W, k) && W.fire[k] <= 0 ? k : cells.find((c) => walkable(W, c)) ?? k);
+    let f = pick((cells) => ripeShare(W, cells) >= 0.6);
+    if (f) { task(W, p, 'harvest', { cell: f[0], claim: true }); return setPath(W, p, goTo(f[0], f[1])); }
+    if (mine.length < Math.min(LEVELS[v.level].farms, Math.ceil((v.jobs.farm || 1) * 0.8) + 1) && W.season !== 3) {
+      let k0 = -1;
+      for (const k of v.plots) { if (fm.has(k) || W.claim[k] >= 0) continue; let ok = 0; for (const c of blockCells(W, k)) if (sowable(W, v, c)) ok++; if (ok >= 5) { k0 = k; break; } }
+      if (k0 >= 0) { task(W, p, 'plant', { cell: k0, claim: true }); return setPath(W, p, goTo(k0, blockCells(W, k0))); }
     }
-    if (nf && W.season !== 3 && W.rng() < 0.6) {
-      c = nearest(W, v, (c) => W.ground[c] === FIELD && W.grow[c] < 0.9 && W.claim[c] < 0, true);
-      if (c >= 0) { task(W, p, 'tend', { cell: c, claim: true }); return setPath(W, p, c); }
+    if (mine.length && W.season !== 3 && W.rng() < 0.5) {
+      f = pick((cells) => meanGrow(W, cells) < 0.85);
+      if (f) { task(W, p, 'tend', { cell: f[0], claim: true }); return setPath(W, p, goTo(f[0], f[1])); }
     }
     // nothing to do: wander near the square
     task(W, p, 'wander');
-    const a = W.rng() * 6.28, r = 1 + W.rng() * 3;
+    const a = W.rng() * 6.28, r = 2 + W.rng() * 5;
     setPath(W, p, cellAt(W, v.x + Math.cos(a) * r, v.z + Math.sin(a) * r));
   }
   function nearest(W, v, test, fieldsOnly) {
@@ -567,7 +657,6 @@
     for (const c of v.land) if (test(c)) return c;
     return -1;
   }
-  function countFields(W, v) { let k = 0; for (const c of W.fields) if (W.vown[c] === v.id) k++; return k; }
   function prayCell(W, v, g) { const t = v.builds.temple[g]; return t ? t.cell : v.cell; }
   function personStep(W, p, dt) {
     const v = W.villages[p.v];
@@ -581,14 +670,20 @@
     if (p.hunger >= 1) { p.starveT += dt; if (p.starveT > 40) return die(W, p, 'starved'); } else p.starveT = 0;
     if (p.thirst >= 1) { p.dryT += dt; if (p.dryT > 30 && p.sick <= 0) p.sick = 0.01; } else p.dryT = 0;
     if (p.sick > 0) {
+      if (v.builds.healer || (W.effects.length && inEffect(W, 'herbs', cellAt(W, p.x, p.z)))) {
+        p.heal = (p.heal || 0) + dt; p.plague = false;
+        if (p.heal > 12) { p.sick = 0; p.heal = 0; }
+      }
       p.sick += dt;
       if (p.sick > SICK_DIE) return die(W, p, 'sickness');
-      if (p.plague && W.rng() < dt / 3) for (const q of W.people) if (!q.dead && q !== p && q.sick <= 0 && dist(p.x, p.z, q.x, q.z) < 1.2) { q.sick = 0.01; q.plague = true; break; }
+      if (p.plague && W.rng() < dt / 5) for (const q of W.people) if (!q.dead && q !== p && q.sick <= 0 && dist(p.x, p.z, q.x, q.z) < 1.2) { q.sick = 0.01; q.plague = true; break; }
     }
     p.wonderT -= dt; p.fearT -= dt; p.fallT -= dt;
     if (p.prophetT > 0) { p.prophetT -= dt; if (p.prophetT <= 0) p.prophet = false; }
     // mood: how many of the five needs are met
-    const fed = p.hunger < 0.75, wet = p.thirst < 0.75, home = !!p.house && (!winter || v.wood > 0.5), safe = p.sick <= 0 && p.fearT <= 0, wonder = p.wonderT > 0 || !!v.builds.temple[p.god];
+    let wonder = p.wonderT > 0 || !!v.builds.temple[p.god];
+    if (!wonder) for (const w of W.wonders) if ((w.g < 0 || w.g === p.god) && dist(p.x, p.z, w.x, w.z) < w.r) { wonder = true; break; }
+    const fed = p.hunger < 0.75, wet = p.thirst < 0.75, home = !!p.house && (!winter || v.wood > 0.5), safe = p.sick <= 0 && p.fearT <= 0;
     p.need[0] = fed; p.need[1] = wet; p.need[2] = home; p.need[3] = safe; p.need[4] = wonder;
     p.mood = fed + wet + home + safe + wonder;
     p.acc += p.mood * dt; p.accT += dt;
@@ -607,7 +702,7 @@
     if (p.task && p.task.k === 'journey') return journeyStep(W, p, dt);
     if (p.sick > 0) return sickStep(W, p, v, dt);
     if (v.festival && !p.prophet) return danceStep(W, p, v.festival, dt);
-    if (v.feast > 0 && !p.prophet) return danceStep(W, p, { x: v.x, z: v.z, r: 1.6 }, dt);
+    if (v.feast > 0 && !p.prophet) return danceStep(W, p, { x: v.x, z: v.z, r: 2.4 }, dt);
     if (!p.task) return think(W, p, v);
     taskStep(W, p, v, dt);
   }
@@ -637,9 +732,9 @@
     if (!p.task) { p.task = { k: 'dance', stage: 'go', cell: -1, a: W.rng() * 6.28 }; setPath(W, p, cellAt(W, f.x, f.z)); }
     const t = p.task;
     if (t.stage === 'go') { const d = dist(p.x, p.z, f.x, f.z); if (d > (f.r || 2) + 0.8 && p.path) { walk(W, p, dt); return; } t.stage = 'dance'; p.path = null; }
-    t.a += dt * 0.6;
+    t.a += dt * 0.32;
     const r = (f.r || 2.2) + Math.sin(p.animT * 2 + p.id) * 0.2, tx = f.x + Math.cos(t.a + p.id) * r, tz = f.z + Math.sin(t.a + p.id) * r;
-    const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), step = Math.min(d, 1.4 * dt);
+    const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz), step = Math.min(d, 0.8 * dt);
     if (d > 0.01) { const nx = p.x + (dx / d) * step, nz = p.z + (dz / d) * step, nc = cellAt(W, nx, nz); if (walkable(W, nc) && W.fire[nc] <= 0) { p.x = nx; p.z = nz; } else t.a -= dt * 1.2; p.yaw = Math.atan2(f.x - p.x, f.z - p.z); }
     p.anim = 'dance';
   }
@@ -651,7 +746,7 @@
       if (t.found != null && dist(p.x, p.z, W.CX[t.found], W.CZ[t.found]) < 2.5) return arriveOutpost(W, p, t);
       if (t.to != null && W.villages[t.to].alive) {
         const d = W.villages[t.to];
-        if (dist(p.x, p.z, d.x, d.z) < 3.5) { join(W, p, d); if (t.preach) { p.prophet = true; p.prophetT = 60; } p.task = null; return; }
+        if (dist(p.x, p.z, d.x, d.z) < 5) { join(W, p, d); if (t.preach) { p.prophet = true; p.prophetT = 60; } p.task = null; return; }
         if (setPath(W, p, d.cell)) return;
       }
       if (t.found != null && setPath(W, p, t.found)) return;
@@ -682,9 +777,10 @@
     if (t.k === 'hunt') return huntStep(W, p, v, dt);
     if (t.k === 'home') { if (walk(W, p, dt)) { deposit(W, p); p.task = null; } return; }
     if (t.stage === 'go') {
-      if (!p.path && t.cell >= 0 && dist(p.x, p.z, W.CX[t.cell], W.CZ[t.cell]) > 0.6) { if (!setPath(W, p, t.cell)) { releaseClaim(W, p); p.task = null; return; } }
+      const near = t.k === 'plant' || t.k === 'harvest' || t.k === 'tend' ? 1.6 : 0.6;
+      if (!p.path && t.cell >= 0 && dist(p.x, p.z, W.CX[t.cell], W.CZ[t.cell]) > near) { if (!setPath(W, p, t.cell)) { releaseClaim(W, p); p.task = null; return; } }
       if (!walk(W, p, dt)) return;
-      t.stage = 'work'; t.t = { plant: 2, harvest: 2.2, tend: 2, chop: 3, water: 1.2, build: 5, fish: 7, pray: 3, wander: 1.5 + W.rng() * 3 }[t.k] || 1;
+      t.stage = 'work'; t.t = { plant: 5, harvest: 5, tend: 4, chop: 5, water: 2.4, build: 9, fish: 11, pray: 5, wander: 3 + W.rng() * 5 }[t.k] || 2;
     }
     if (t.stage === 'work') {
       t.t -= dt;
@@ -692,12 +788,17 @@
       if (t.t > 0) return;
       const c = t.cell;
       switch (t.k) {
-        case 'plant': if ((W.ground[c] === WILD || W.ground[c] === ASH) && W.fire[c] <= 0) plant(W, c); break;
-        case 'tend': if (W.ground[c] === FIELD) W.grow[c] = Math.min(1, W.grow[c] + 0.06); break;
-        case 'harvest': if (W.ground[c] === FIELD && W.grow[c] >= 1) { W.grow[c] = 0.02; p.carry = 'food'; p.amount = (W.season === 2 ? 3 : 2) * (W.fert[c] > 0 ? 1.3 : 1); W.groundVer++; } break;
-        case 'chop': if (W.wood[c] >= 0.3) { W.wood[c] -= 0.34; p.carry = 'wood'; p.amount = 1.2; W.groundVer++; } break;
-        case 'water': p.carry = 'water'; p.amount = 5; break;
-        case 'fish': p.carry = 'food'; p.amount = v.builds.dock ? 2 : 1; break;
+        case 'plant': for (const j of blockCells(W, c)) if (sowable(W, v, j)) { plant(W, j); W.forest[j] = 0; } break;
+        case 'tend': for (const j of blockCells(W, c)) if (W.ground[j] === FIELD) W.grow[j] = Math.min(1, W.grow[j] + 0.06); break;
+        case 'harvest': {
+          let food = 0;
+          for (const j of blockCells(W, c)) if (W.ground[j] === FIELD && W.grow[j] >= 0.95) { food += (W.season === 2 ? 1 : 0.7) * (W.fert[j] > 0 ? 1.3 : 1); W.grow[j] = 0.02; }
+          if (food > 0) { p.carry = 'food'; p.amount = food * (v.builds.mill ? 1.5 : 1); W.groundVer++; }
+          break;
+        }
+        case 'chop': if (W.wood[c] >= 0.3) { W.wood[c] -= 0.34; p.carry = 'wood'; p.amount = 2; W.groundVer++; } break;
+        case 'water': p.carry = 'water'; p.amount = 7; break;
+        case 'fish': p.carry = 'food'; p.amount = (v.builds.dock ? 3 : 1.6) * shoalAt(W, v); break;
         case 'build': if (v.wood >= 4 && W.site[c] === 2) { W.site[c] = 0; if (addHouse(W, v, c)) v.wood -= 4; } else if (W.site[c] === 2) W.site[c] = 0; break;
         case 'pray': ev(W, { type: 'mote', x: p.x, z: p.z, g: p.god }); break;
         default: break;
@@ -709,7 +810,7 @@
   }
   function huntStep(W, p, v, dt) {
     const a = W.animals.find((x) => x.id === p.task.prey);
-    if (!a || a.dead || dist(a.x, a.z, v.x, v.z) > 16) { p.task = null; return; }
+    if (!a || a.dead || dist(a.x, a.z, v.x, v.z) > 24) { p.task = null; return; }
     const dx = a.x - p.x, dz = a.z - p.z, d = Math.hypot(dx, dz);
     if (d < 0.55) { a.dead = true; p.carry = 'food'; p.amount = a.k === 'deer' ? 5 : 1.5; return goHome(W, p); }
     const step = SPEED * 1.15 * dt, nx = p.x + (dx / d) * step, nz = p.z + (dz / d) * step;
@@ -723,17 +824,17 @@
       if (!p.path) {
         const others = W.people.filter((q) => !q.dead && q.v === v.id && q !== p);
         const q = others.length ? others[Math.floor(W.rng() * others.length)] : null;
-        if (!q) { const a = W.rng() * 6.28; setPath(W, p, cellAt(W, v.x + Math.cos(a) * 2, v.z + Math.sin(a) * 2)); }
+        if (!q) { const a = W.rng() * 6.28; setPath(W, p, cellAt(W, v.x + Math.cos(a) * 3, v.z + Math.sin(a) * 3)); }
         else setPath(W, p, cellAt(W, q.x, q.z));
-        if (!p.path) { t.stage = 'preach'; t.t = 3; }
+        if (!p.path) { t.stage = 'preach'; t.t = 5; }
       }
       if (p.path && !walk(W, p, dt)) return;
-      t.stage = 'preach'; t.t = 3;
+      t.stage = 'preach'; t.t = 5;
     }
     p.anim = 'preach'; t.t -= dt;
     if (t.t > 0) return;
     for (const q of W.people) {
-      if (q.dead || q === p || dist(p.x, p.z, q.x, q.z) > 3.5) continue;
+      if (q.dead || q === p || dist(p.x, p.z, q.x, q.z) > 4.5) continue;
       if (q.god === p.god) { q.wonderT = Math.max(q.wonderT, 25); continue; }
       const chance = [0.55, 0.55, 0.4, 0.22, 0.08, 0.03][q.mood];
       if (W.rng() < chance * 0.6) convert(W, q, p.god);
@@ -752,6 +853,7 @@
   function villageStep(W, v, dt) {
     const ps = W.people.filter((p) => !p.dead && p.v === v.id && !(p.task && p.task.k === 'journey'));
     v.pop = ps.length; v.faith = W.gods.map(() => 0);
+    v.sheep = 0; for (const a of W.animals) if (a.k === 'sheep' && !a.dead && a.home === v.id) v.sheep++;
     for (const p of ps) v.faith[p.god]++;
     if (!v.pop) { v.emptyT += dt; if (v.emptyT > 25 && !W.people.some((p) => !p.dead && p.task && p.task.k === 'journey' && (p.task.to === v.id || p.task.found === v.foundCell))) abandon(W, v); return; }
     v.emptyT = 0;
@@ -761,7 +863,11 @@
     const homeless = ps.filter((p) => !p.house).length;
     v.homeless = homeless;
     // winter: fires in every hearth
-    if (W.season === 3) v.wood = Math.max(0, v.wood - (v.pop / 55) * dt);
+    const freezing = W.effects.length && inEffect(W, 'blizzard', v.cell);
+    if (W.season === 3 || freezing) v.wood = Math.max(0, v.wood - (v.pop / (freezing ? 25 : 55)) * dt);
+    if (freezing) for (const p of ps) if ((!p.house || v.wood < 1) && p.sick <= 0 && W.rng() < 0.02 * dt) p.sick = 0.01;
+    if (v.rats > 0) { v.rats -= dt; v.food = Math.max(0, v.food - 0.6 * dt); }
+    if (v.sheep) v.food = Math.min(v.foodCap, v.food + v.sheep * 0.035 * dt);
     // jobs
     const able = ps.filter((p) => p.sick <= 0 && !p.prophet);
     const want = {};
@@ -796,6 +902,7 @@
   }
   function abandon(W, v) {
     v.alive = false;
+    W.wonders = W.wonders.filter((w) => w.v !== v.id);
     for (const h of v.houses.slice()) removeHouse(W, v, h, 'abandoned');
     ev(W, { type: 'abandon', v: v.id });
     layout(W);
@@ -809,7 +916,7 @@
       case 'food': return v.food < 2 && ps.filter((p) => p.hunger > 0.7).length >= 3;
       case 'homes': return v.homeless >= 3;
       case 'wolves': return W.animals.some((a) => !a.dead && a.k === 'wolf' && W.vown[cellAt(W, a.x, a.z)] === v.id);
-      case 'fire': { if (v.festival) return false; for (const c of W.burning) if (W.vown[c] === v.id && v.cost[c] < 12) return true; return false; }
+      case 'fire': { if (v.festival) return false; for (const c of W.burning) if (W.vown[c] === v.id && v.cost[c] < 18) return true; return false; }
       case 'rain': return W.effects.some((e) => e.kind === 'drought' && dist(e.x, e.z, v.x, v.z) < e.r + 3);
       case 'festival': return W.season === 2 && v.mood >= 3 && v.pop >= 6 && !v.festival && v.feast <= 0;
       case 'temple': return v.pop >= 10 && !Object.keys(v.builds.temple).length;
@@ -861,7 +968,7 @@
         // a band round villages where most people believe in you
         const q = v.land.slice(), d = new Uint8Array(n); for (const c of q) d[c] = 1;
         for (let h = 0; h < q.length; h++) {
-          const i = q[h]; if (d[i] > 11) continue; const x = i % N, y = (i / N) | 0;
+          const i = q[h]; if (d[i] > 13) continue; const x = i % N, y = (i / N) | 0;
           for (let kk = 0; kk < 4; kk++) { const nx = x + NX[kk], ny = y + NY[kk]; if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue; const j = ny * N + nx; if (d[j] || W.L.sea[j]) continue; d[j] = d[i] + 1; m[j] = 1; q.push(j); }
         }
       });
@@ -869,14 +976,14 @@
     // every god can always reach the land round its shrine, where it was first worshipped
     for (const G of W.gods) {
       if (!G.shrine) continue;
-      const c0 = cellAt(W, G.shrine.x, G.shrine.z), x0 = c0 % N, y0 = (c0 / N) | 0, m = W.infl[G.id], R = 14;
+      const c0 = cellAt(W, G.shrine.x, G.shrine.z), x0 = c0 % N, y0 = (c0 / N) | 0, m = W.infl[G.id], R = 18;
       for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) { if (dx * dx + dy * dy > R * R) continue; const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < n && !W.L.sea[j]) m[j] = 1; }
     }
     // and a ring round each prophet
     for (const p of W.people) {
       if (p.dead || !p.prophet) continue;
       const c0 = cellAt(W, p.x, p.z), x0 = c0 % N, y0 = (c0 / N) | 0, m = W.infl[p.god];
-      for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) { if (dx * dx + dy * dy > 49) continue; const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < n && !W.L.sea[j]) m[j] = 1; }
+      for (let dy = -9; dy <= 9; dy++) for (let dx = -9; dx <= 9; dx++) { if (dx * dx + dy * dy > 81) continue; const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < n && !W.L.sea[j]) m[j] = 1; }
     }
   }
   const inInfl = (W, g, x, z) => { const c = cellAt(W, x, z); return !W.L.sea[c] && W.infl[g][c] === 1; };
@@ -894,7 +1001,7 @@
     W.terrainVer++; W.groundVer++;
     for (let c = 0; c < W.n; c++) {
       if (W.L.sea[c] || W.L.lake[c] >= 0) {
-        if (W.ground[c] === FIELD) W.fields.delete(c);
+        if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; }
         if (W.ground[c] !== CRACK) W.ground[c] = WILD;
         W.wood[c] = 0; W.fire[c] = 0; W.burning.delete(c);
       }
@@ -924,7 +1031,7 @@
     for (let k = 0; k <= steps; k++) { const t = k / steps, off = k && k < steps ? (W.rng() - 0.5) * 0.9 : 0, nx = -(b[1] - a[1]) / len, nz = (b[0] - a[0]) / len; jag.push([a[0] + (b[0] - a[0]) * t + nx * off, a[1] + (b[1] - a[1]) * t + nz * off]); }
     for (const [x, z] of jag) LAND.brush(W.L, x, z, 1.1, 0.14, 'lower');
     const cells = new Set(); for (let k = 0; k < jag.length - 1; k++) for (const c of lineCells(W, [jag[k], jag[k + 1]], 0.55)) cells.add(c);
-    for (const c of cells) { if (W.L.sea[c]) continue; if (W.ground[c] === FIELD) W.fields.delete(c); W.ground[c] = CRACK; W.wood[c] = 0; W.grow[c] = 0; W.forest[c] = 0; W.fire[c] = 0; W.burning.delete(c); }
+    for (const c of cells) { if (W.L.sea[c]) continue; if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; } W.ground[c] = CRACK; W.wood[c] = 0; W.grow[c] = 0; W.forest[c] = 0; W.fire[c] = 0; W.burning.delete(c); }
     for (const p of W.people) if (!p.dead && cells.has(cellAt(W, p.x, p.z))) { if (W.rng() < 0.4) die(W, p, 'fell into the rift'); else { const c = rescue(W, cellAt(W, p.x, p.z)); if (c >= 0) { p.x = W.CX[c]; p.z = W.CZ[c]; } } }
     for (const an of W.animals) if (cells.has(cellAt(W, an.x, an.z))) an.dead = true;
     for (const v of W.villages) if (v.alive) for (const h of v.houses.slice()) if (cells.has(h.cell)) removeHouse(W, v, h, 'rift');
@@ -962,7 +1069,7 @@
   function fireSpot(W, v) {
     for (const c of v.land) {
       if (W.wood[c] < 0.4 || W.ground[c] !== WILD) continue;
-      if (v.houses.some((h) => dist(h.x, h.z, W.CX[c], W.CZ[c]) < 3.2) || dist(v.x, v.z, W.CX[c], W.CZ[c]) < 3) continue;
+      if (v.houses.some((h) => dist(h.x, h.z, W.CX[c], W.CZ[c]) < 4) || dist(v.x, v.z, W.CX[c], W.CZ[c]) < 5 || W.ground[c] === FIELD) continue;
       return c;
     }
     return -1;
@@ -985,6 +1092,13 @@
       const c = cellAt(W, target.x, target.z);
       if (W.L.sea[c]) return no('That is the sea.');
       if (!inInfl(W, g, target.x, target.z)) return no('Too far from your believers: you can only act where your people live, around villages that worship you, and near your prophets.');
+      const near = cellsIn(W, target.x, target.z, (d.r || 1) + 3);
+      if ((key === 'raise_land' || key === 'great_wave') && !near.some((j) => W.L.sea[j])) return no('That needs the sea close by.');
+      if (key === 'raise_land' && !near.some((j) => !W.L.sea[j])) return no('Choose a place on the shore.');
+      if (key === 'flood' && !cellsIn(W, target.x, target.z, d.r).some((j) => W.L.riverOf[j] >= 0 || W.L.lake[j] >= 0)) return no('There is no river or lake there to flood.');
+      if ((key === 'spring' || key === 'grove' || key === 'flock') && !walkable(W, c)) return no('Choose open ground.');
+      if (key === 'spring' && W.L.riverOf[c] >= 0) return no('There is a river there already.');
+      if (key === 'flock' && !villageNear(W, target.x, target.z, 24)) return no('Sheep need a village nearby to look after them.');
       if (key === 'outpost') {
         if (!walkable(W, c)) return no('Nobody can live there.');
         const v = villageNear(W, target.x, target.z, GAP * W.L.cell); if (v) return no(`Too close to ${v.name}.`);
@@ -996,7 +1110,7 @@
       const l = target.line; if (!l || l.length < 2) return no('Draw a line.');
       const len = dist(l[0][0], l[0][1], l[1][0], l[1][1]);
       if (len < 2.5) return no('Draw a longer line.');
-      if (len > 18) return no('That line is too long.');
+      if (len > (key === 'road' || key === 'wall' ? 24 : 18)) return no('That line is too long.');
       if (!inInfl(W, g, l[0][0], l[0][1])) return no('Start the line where your believers are.');
       return { ok: true };
     }
@@ -1015,7 +1129,14 @@
         case 'temple': if (v.builds.temple[g]) return no(`${v.name} already has a temple to you.`); break;
         case 'grow': if (v.level >= 2) return no(`${v.name} is already a town.`); if (majority(W, v) !== g) return no(`Most people in ${v.name} must worship you.`); break;
         case 'missionaries': if (!sourceVillage(W, g, v.x, v.z, 4) || sourceVillage(W, g, v.x, v.z, 4) === v) return no('You need another village of your own to send them from.'); break;
-        case 'plague': case 'discord': if (!pop) return no('Nobody lives there.'); break;
+        case 'plague': case 'discord': case 'wedding': case 'lanterns': case 'storytellers': case 'rats': if (pop < (key === 'wedding' ? 2 : 1)) return no('Nobody lives there.'); break;
+        case 'healer': case 'mill': if (v.builds[key]) return no(`${v.name} already has ${key === 'mill' ? 'a windmill' : "a healer's hut"}.`); break;
+        case 'irrigation': if (v.builds.irrigation) return no(`${v.name} is already irrigated.`); break;
+        case 'statue': if (v.builds.statue && v.builds.statue[g]) return no(`${v.name} already has a statue of you.`); break;
+        case 'miracle_child': if (!peopleOf(W, v).some((p) => p.god === g)) return no(`None of your believers live in ${v.name}.`); break;
+        case 'desecrate': if (!Object.keys(v.builds.temple).some((k) => +k !== g)) return no(`There are no temples to other gods in ${v.name}.`); break;
+        case 'silence': if (!peopleOf(W, v).some((p) => p.prophet && p.god !== g)) return no(`No prophets of other gods preach in ${v.name}.`); break;
+        case 'dread': if (!peopleOf(W, v).some((p) => p.god === g)) return no(`None of your believers live in ${v.name}.`); break;
         default: break;
       }
       return { ok: true };
@@ -1097,8 +1218,8 @@
       case 'fire_festival': {
         // a bonfire: the nearest stand of trees goes up together
         const c = fireSpot(W, v), N = W.N, x0 = c % N, y0 = (c / N) | 0;
-        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < W.n && dx * dx + dy * dy <= 5 && (W.wood[j] > 0.1 || W.rng() < 0.4)) ignite(W, j, 14 + W.rng() * 4); }
-        v.festival = { x: W.CX[c], z: W.CZ[c], r: 3.1, t: 20 };
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < W.n && dx * dx + dy * dy <= 5 && (W.wood[j] > 0.1 || W.rng() < 0.4)) ignite(W, j, 20 + W.rng() * 6); }
+        v.festival = { x: W.CX[c], z: W.CZ[c], r: 3.6, t: 28 };
         for (const p of peopleOf(W, v)) { p.wonderT = Math.max(p.wonderT, 70); p.fearT = 0; }
         break;
       }
@@ -1153,9 +1274,9 @@
         ev(W, { type: 'volcano', x: t.x, z: t.z });
         break;
       }
-      case 'rain': addEffect(W, { kind: 'rain', x: t.x, z: t.z, r: d.r, t: 22 }); for (const c of cellsIn(W, t.x, t.z, d.r)) if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); toAsh(W, c); } break;
-      case 'drought': W.effects = W.effects.filter((e) => !(e.kind === 'rain' && dist(e.x, e.z, t.x, t.z) < e.r + d.r)); addEffect(W, { kind: 'drought', x: t.x, z: t.z, r: d.r, t: 45 }); break;
-      case 'thunderstorm': addEffect(W, { kind: 'storm', x: t.x, z: t.z, r: d.r, t: 14 }); break;
+      case 'rain': addEffect(W, { kind: 'rain', x: t.x, z: t.z, r: d.r, t: 30 }); for (const c of cellsIn(W, t.x, t.z, d.r)) if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); toAsh(W, c); } break;
+      case 'drought': W.effects = W.effects.filter((e) => !(e.kind === 'rain' && dist(e.x, e.z, t.x, t.z) < e.r + d.r)); addEffect(W, { kind: 'drought', x: t.x, z: t.z, r: d.r, t: 55 }); break;
+      case 'thunderstorm': addEffect(W, { kind: 'storm', x: t.x, z: t.z, r: d.r, t: 20 }); break;
       case 'omen': {
         for (const p of W.people) {
           if (p.dead || dist(p.x, p.z, t.x, t.z) > d.r) continue;
@@ -1167,11 +1288,161 @@
       case 'bloom': for (const c of cellsIn(W, t.x, t.z, d.r)) { if (!walkable(W, c) || W.ground[c] === FIELD || W.site[c] || W.L.riverOf[c] >= 0) continue; if (W.ground[c] === ASH) { W.ground[c] = WILD; W.ash.delete(c); } W.forest[c] = 1; W.wood[c] = Math.min(1, W.wood[c] + 0.75); } W.groundVer++; break;
       case 'fertile': for (const c of cellsIn(W, t.x, t.z, d.r)) setFert(W, c, 60); W.groundVer++; break;
       case 'wolves': spawnAnimals(W, 'wolf', 3, t.x, t.z, d.r); for (const a of W.animals.slice(-3)) a.hunger = 0.7; break;
-      case 'locusts': addEffect(W, { kind: 'locusts', x: t.x, z: t.z, ox: t.x, oz: t.z, r: d.r, t: 14 }); break;
+      case 'locusts': addEffect(W, { kind: 'locusts', x: t.x, z: t.z, ox: t.x, oz: t.z, r: d.r, t: 22 }); break;
+      // villages
+      case 'market': v.food = Math.min(v.foodCap, v.food + 8); v.wood = Math.min(40, v.wood + 8); v.feast = Math.max(v.feast, 8); for (const p of peopleOf(W, v)) p.wonderT = Math.max(p.wonderT, 45); ev(W, { type: 'market', v: v.id }); break;
+      case 'healer': v.builds.healer = { cell: buildCell(W, v) }; v.ver++; break;
+      case 'mill': v.builds.mill = { cell: buildCell(W, v) }; v.ver++; break;
+      case 'irrigation': v.builds.irrigation = { cell: buildCell(W, v) }; v.ver++; break;
+      case 'statue': { if (!v.builds.statue) v.builds.statue = {}; const c = buildCell(W, v); v.builds.statue[g] = { cell: c }; W.wonders.push({ x: W.CX[c], z: W.CZ[c], g, r: 14, kind: 'statue', v: v.id }); v.ver++; break; }
+      case 'wedding': {
+        const ps = peopleOf(W, v), mine = ps.filter((p) => p.god === g), par = mine.length ? mine : ps;
+        for (let k = 0; k < 2; k++) { const q0 = par[Math.floor(W.rng() * par.length)]; const kid = addPerson(W, v, q0.god, q0.x, q0.z); kid.hunger = 0.2; ev(W, { type: 'birth', v: v.id, god: q0.god, x: q0.x, z: q0.z }); }
+        v.feast = Math.max(v.feast, 14); for (const p of ps) p.wonderT = Math.max(p.wonderT, 50); v.ver++; break;
+      }
+      case 'storytellers': for (const p of peopleOf(W, v)) { if (p.god === g) p.wonderT = Math.max(p.wonderT, 70); else if (W.rng() < [0.55, 0.55, 0.45, 0.3, 0.06, 0][p.mood]) convert(W, p, g); } break;
+      case 'lanterns': {
+        for (const p of peopleOf(W, v)) p.wonderT = Math.max(p.wonderT, 50);
+        v.feast = Math.max(v.feast, 6);
+        for (const u of W.villages) { if (!u.alive || u === v || dist(u.x, u.z, v.x, v.z) > 22) continue; for (const p of peopleOf(W, u)) if (p.god !== g && p.mood <= 3 && W.rng() < 0.3) convert(W, p, g); }
+        ev(W, { type: 'lanterns', x: v.x, z: v.z, g }); break;
+      }
+      case 'miracle_child': { const par = peopleOf(W, v).find((p) => p.god === g); const kid = addPerson(W, v, g, par.x, par.z); kid.prophet = true; kid.prophetT = 0; kid.wonderT = 999; kid.hunger = 0; ev(W, { type: 'birth', v: v.id, god: g, x: par.x, z: par.z }); v.ver++; break; }
+      case 'woodpile': v.wood = Math.min(40, v.wood + 12); break;
+      case 'road': {
+        const [a, b] = t.line;
+        for (const c of lineCells(W, [a, b], 0.45)) if (!W.L.sea[c] && W.L.lake[c] < 0) { W.road[c] = 1; if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; W.ground[c] = WILD; } W.wood[c] = 0; W.forest[c] = 0; }
+        W.lines.push({ kind: 'road', pts: [a, b] }); W.lineVer++; W.groundVer++;
+        rethink(W); break;
+      }
+      case 'wall': {
+        const [a, b] = t.line, cells = lineCells(W, [a, b], 0.36);
+        for (const c of cells) { if (W.L.sea[c] || W.L.lake[c] >= 0) continue; if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; } W.ground[c] = WALL; W.wood[c] = 0; W.forest[c] = 0; W.fire[c] = 0; W.burning.delete(c); W.road[c] = 0; }
+        for (const vv of W.villages) if (vv.alive) for (const h of vv.houses.slice()) if (cells.has(h.cell)) removeHouse(W, vv, h, 'wall');
+        W.lines.push({ kind: 'wall', pts: [a, b] }); W.lineVer++; W.groundVer++;
+        rethink(W); break;
+      }
+      // the land
+      case 'quake': {
+        quake(W, t.x, t.z, d.r, 1.6);
+        for (const p of W.people) if (!p.dead && dist(p.x, p.z, t.x, t.z) < d.r + 2) p.fearT = Math.max(p.fearT, 40);
+        break;
+      }
+      case 'level': LAND.brush(W.L, t.x, t.z, d.r, 0.09, 'flatten'); quake(W, t.x, t.z, d.r, 0.25); afterTerrain(W); break;
+      case 'raise_land': {
+        const mask = new Uint8Array(W.n); for (let i = 0; i < W.n; i++) if (W.L.h[i] > 0.03) mask[i] = 1;
+        LAND.brush(W.L, t.x, t.z, d.r, 0.26, 'raise', mask); quake(W, t.x, t.z, d.r, 0.6); afterTerrain(W); break;
+      }
+      case 'spring': {
+        const c0 = cellAt(W, t.x, t.z);
+        for (const c of cellsIn(W, t.x, t.z, 0.7)) if (walkable(W, c)) W.spring[c] = 1;
+        W.spring[c0] = 1; W.springs.push({ x: W.CX[c0], z: W.CZ[c0] }); W.wonders.push({ x: W.CX[c0], z: W.CZ[c0], g: -1, r: 6, kind: 'spring' });
+        W.lineVer++; wetMap(W); layout(W); break;
+      }
+      case 'great_wave': {
+        const cells = cellsIn(W, t.x, t.z, d.r).filter((c) => !W.L.sea[c] && W.L.distSea[c] <= 5);
+        const set = new Set(cells);
+        for (const c of cells) { if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; W.ground[c] = WILD; } if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); } W.wood[c] *= 0.3; }
+        for (const vv of W.villages) if (vv.alive) for (const h of vv.houses.slice()) if (set.has(h.cell) && W.rng() < 0.7) removeHouse(W, vv, h, 'wave');
+        for (const p of W.people) if (!p.dead && set.has(cellAt(W, p.x, p.z))) { if (W.rng() < 0.12) die(W, p, 'swept away by the wave'); else { p.fallT = 2; p.fearT = Math.max(p.fearT, 30); } }
+        for (const a of W.animals) if (set.has(cellAt(W, a.x, a.z)) && W.rng() < 0.5) a.dead = true;
+        W.groundVer++; ev(W, { type: 'wave', x: t.x, z: t.z, r: d.r, cells: cells.slice(0, 400) }); break;
+      }
+      // the sky
+      case 'sunshine': addEffect(W, { kind: 'sun', x: t.x, z: t.z, r: d.r, t: 30 }); wonderAround(W, g, t.x, t.z, d.r, 30); break;
+      case 'blizzard': addEffect(W, { kind: 'blizzard', x: t.x, z: t.z, r: d.r, t: 30 }); break;
+      case 'rainbow': {
+        let k = 0; for (const p of W.people) { if (p.dead || dist(p.x, p.z, t.x, t.z) > d.r) continue; p.wonderT = Math.max(p.wonderT, 40); if (p.god === g) k++; }
+        const gain = Math.floor(k / 2); G0(W, g).praise += gain; G0(W, g).earned += gain;
+        ev(W, { type: 'rainbow', x: t.x, z: t.z, r: d.r, g, gain }); break;
+      }
+      case 'star_fall': {
+        LAND.brush(W.L, t.x, t.z, 1.8, 0.05, 'lower');
+        for (const p of W.people) { if (p.dead) continue; const dd = dist(p.x, p.z, t.x, t.z); if (dd < 1) die(W, p, 'struck by a falling star'); else if (dd < 16) p.wonderT = Math.max(p.wonderT, 60); }
+        quake(W, t.x, t.z, 2.5, 0.5); afterTerrain(W);
+        for (const c of cellsIn(W, t.x, t.z, 1.6)) if (walkable(W, c)) { if (fuel(W, c) > 0.05) ignite(W, c, 8); else toAsh(W, c); }
+        ev(W, { type: 'star', x: t.x, z: t.z }); break;
+      }
+      case 'flood': {
+        const cells = cellsIn(W, t.x, t.z, d.r).filter((c) => walkable(W, c) && nextTo(W, c, (j) => W.L.riverOf[j] >= 0 || W.L.lake[j] >= 0 || nextTo(W, j, (k) => W.L.riverOf[k] >= 0 || W.L.lake[k] >= 0)));
+        const set = new Set(cells);
+        for (const c of cells) { if (W.ground[c] === FIELD) W.grow[c] = 0; if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); } }
+        for (const vv of W.villages) if (vv.alive) for (const h of vv.houses.slice()) if (set.has(h.cell) && W.rng() < 0.5) removeHouse(W, vv, h, 'flood');
+        for (const p of W.people) if (!p.dead && set.has(cellAt(W, p.x, p.z))) { if (W.rng() < 0.05) die(W, p, 'drowned'); else { p.fallT = 1.5; p.fearT = Math.max(p.fearT, 20); } }
+        addEffect(W, { kind: 'flood', x: t.x, z: t.z, r: d.r, t: 12 }); W.groundVer++; break;
+      }
+      case 'gale': {
+        for (const p of W.people) if (!p.dead && dist(p.x, p.z, t.x, t.z) < d.r) { p.fallT = 1.5 + W.rng(); p.fearT = Math.max(p.fearT, 20); }
+        for (const vv of W.villages) {
+          if (!vv.alive) continue;
+          for (const h of vv.houses.slice()) if (dist(h.x, h.z, t.x, t.z) < d.r && W.rng() < 0.15) removeHouse(W, vv, h, 'gale');
+          if (dist(vv.x, vv.z, t.x, t.z) < d.r + 4) vv.wood = Math.min(40, vv.wood + 6);
+        }
+        for (const c of cellsIn(W, t.x, t.z, d.r)) if (W.wood[c] > 0.2 && W.rng() < 0.3) W.wood[c] *= 0.4;
+        addEffect(W, { kind: 'gale', x: t.x, z: t.z, r: d.r, t: 20 }); W.groundVer++; break;
+      }
+      // living things
+      case 'flock': {
+        const home = villageNear(W, t.x, t.z, 24);
+        spawnAnimals(W, 'sheep', 6, t.x, t.z, d.r);
+        for (const a of W.animals.slice(-6)) if (a.k === 'sheep') { a.home = home.id; a.hx = t.x; a.hz = t.z; }
+        break;
+      }
+      case 'shoal': addEffect(W, { kind: 'shoal', x: t.x, z: t.z, r: d.r, t: 60 }); break;
+      case 'herbs': addEffect(W, { kind: 'herbs', x: t.x, z: t.z, r: d.r, t: 45 }); break;
+      case 'grove': {
+        const c0 = cellAt(W, t.x, t.z);
+        for (const c of cellsIn(W, t.x, t.z, 1.4)) { if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; W.ground[c] = WILD; } W.wood[c] = 0; W.site[c] = 1; }
+        W.wonders.push({ x: W.CX[c0], z: W.CZ[c0], g, r: 9, kind: 'grove' }); W.lineVer++; W.groundVer++; layout(W); break;
+      }
+      // wrath
+      case 'spark': for (const c of cellsIn(W, t.x, t.z, d.r + 0.3)) if (walkable(W, c) && fuel(W, c) > 0) ignite(W, c, 12); break;
+      case 'rats': {
+        v.rats = 30; spawnAnimals(W, 'rat', 7, v.x, v.z, 2.5);
+        for (const a of W.animals.slice(-7)) if (a.k === 'rat') { a.life = 30; a.hx = v.x; a.hz = v.z; }
+        break;
+      }
+      case 'desecrate': for (const k of Object.keys(v.builds.temple)) if (+k !== g) { const tc = v.builds.temple[k].cell; delete v.builds.temple[k]; W.site[tc] = 0; ev(W, { type: 'ruin', x: W.CX[tc], z: W.CZ[tc], why: 'desecrated' }); } v.ver++; break;
+      case 'silence': for (const p of peopleOf(W, v)) if (p.prophet && p.god !== g) { p.prophet = false; p.prophetT = 0; if (p.task && p.task.k === 'preach') p.task = null; } v.ver++; break;
+      case 'dread': {
+        let k = 0;
+        for (const p of peopleOf(W, v)) { p.fearT = Math.max(p.fearT, 30); if (p.god === g) { k++; ev(W, { type: 'mote', x: p.x, z: p.z, g }); } }
+        G0(W, g).praise += k; G0(W, g).earned += k; ev(W, { type: 'dread', v: v.id, g, gain: k }); break;
+      }
       default: break;
     }
   }
-  function buildCell(W, v) { const c = houseSite(W, v); if (c >= 0) { W.site[c] = 1; return c; } return v.cell; }
+  const G0 = (W, g) => W.gods[g];
+  // after a road or a wall: everyone works out their way again
+  function rethink(W) {
+    for (const p of W.people) {
+      if (p.dead) continue;
+      const c = cellAt(W, p.x, p.z); if (!walkable(W, c)) { const r = rescue(W, c); if (r >= 0) { p.x = W.CX[r]; p.z = W.CZ[r]; } }
+      if (p.task && p.task.k === 'journey') { const t = p.task; setPath(W, p, t.found != null ? t.found : W.villages[t.to].cell); continue; }
+      p.path = null; if (p.task) { releaseClaim(W, p); p.task = null; }
+    }
+    for (const a of W.animals) { const c = cellAt(W, a.x, a.z); if (!walkable(W, c)) { const r = rescue(W, c); if (r >= 0) { a.x = W.CX[r]; a.z = W.CZ[r]; a.tx = a.x; a.tz = a.z; } } }
+    layout(W);
+  }
+  // a spot for a building: like a house plot but allowed a little closer in or further out; never on the square itself
+  function buildCell(W, v) {
+    let c = houseSite(W, v);
+    if (c < 0) {
+      const N = W.N, lim = LEVELS[v.level].site * 1.5;
+      for (const j of v.land) {
+        if (v.cost[j] > lim) break;
+        if (v.cost[j] < 2 || W.site[j] || W.ground[j] !== WILD && W.ground[j] !== ASH || W.L.riverOf[j] >= 0 || W.fire[j] > 0) continue;
+        let ok = true; const x = j % N, y = (j / N) | 0;
+        for (let dy = -2; dy <= 2 && ok; dy++) for (let dx = -2; dx <= 2; dx++) { const k = (y + dy) * N + x + dx; if (k >= 0 && k < W.n && W.site[k]) { ok = false; break; } }
+        if (ok) { c = j; break; }
+      }
+    }
+    if (c < 0) for (const j of v.land) if (v.cost[j] >= 2 && !W.site[j] && walkable(W, j) && W.L.riverOf[j] < 0) { c = j; break; }
+    if (c < 0) return v.cell;
+    if (W.ground[c] === FIELD) { W.fields.delete(c); W.fieldVer++; W.ground[c] = WILD; }
+    W.site[c] = 1; clearAround(W, c, 1); W.groundVer++;
+    return c;
+  }
 
   /* ---------- nature acts too: a few events each year, announced when the season starts ---------- */
   function planNature(W) {
@@ -1190,10 +1461,10 @@
       if (e.ph !== W.phase || e.done || W.phaseT < e.at) continue;
       e.done = true;
       const vs = W.villages.filter((v) => v.alive); if (!vs.length) continue;
-      const v = vs[Math.floor(W.rng() * vs.length)], a = W.rng() * 6.28, x = v.x + Math.cos(a) * 6, z = v.z + Math.sin(a) * 6;
-      if (e.kind === 'drought') addEffect(W, { kind: 'drought', x, z, r: 9, t: 35 });
-      else if (e.kind === 'thunderstorm') addEffect(W, { kind: 'storm', x, z, r: 7, t: 10 });
-      else if (e.kind === 'wolves') { spawnAnimals(W, 'wolf', 2, v.x + Math.cos(a) * 12, v.z + Math.sin(a) * 12, 3); for (const w of W.animals.slice(-2)) w.hunger = 0.6; }
+      const v = vs[Math.floor(W.rng() * vs.length)], a = W.rng() * 6.28, x = v.x + Math.cos(a) * 7, z = v.z + Math.sin(a) * 7;
+      if (e.kind === 'drought') addEffect(W, { kind: 'drought', x, z, r: 10, t: 45 });
+      else if (e.kind === 'thunderstorm') addEffect(W, { kind: 'storm', x, z, r: 8, t: 16 });
+      else if (e.kind === 'wolves') { spawnAnimals(W, 'wolf', 2, v.x + Math.cos(a) * 18, v.z + Math.sin(a) * 18, 3); for (const w of W.animals.slice(-2)) w.hunger = 0.6; }
       else if (e.kind === 'plague') { const ps = peopleOf(W, v); if (ps.length) { const p = ps[Math.floor(W.rng() * ps.length)]; p.sick = 0.01; p.plague = true; } }
       ev(W, { type: 'nature', kind: e.kind, x, z, v: v.id });
     }
@@ -1279,13 +1550,13 @@
   const WAYS = { kind: { wrath: 0.4, help: 1.3, build: 1 }, cruel: { wrath: 1.6, help: 0.9, build: 0.9 }, builder: { wrath: 0.6, help: 1, build: 1.5 }, trickster: { wrath: 1.1, help: 1.1, build: 0.9 } };
   function cpuStep(W, G) {
     if (G.done || W.t < G.nextT) return;
-    G.nextT = W.t + 1.5 + W.rng() * 2.5;
+    G.nextT = W.t + 3 + W.rng() * 4;
     const best = cpuChoose(W, G.id);
     // praise held at the end is the score: spend freely early, carefully late
     const left = PHASES - W.phase, bar = left <= 1 ? 1.1 : left <= 3 ? 0.8 : left <= 6 ? 0.6 : 0.45;
     if (best && best.v > best.cost * bar) { const r = cast(W, G.id, best.key, best.target); if (r.ok) { G.idle = 0; return; } }
     G.idle++;
-    if (G.idle >= 4 || W.phaseT > 50) G.done = true;
+    if (G.idle >= 3 || W.phaseT > 50) G.done = true;
   }
   function cpuChoose(W, g) {
     const G = W.gods[g], way = WAYS[G.way] || WAYS.kind, left = PHASES - W.phase, opts = [];
@@ -1301,13 +1572,13 @@
       const sick = mineP.filter((p) => p.sick > 0).length, dull = mineP.filter((p) => p.wonderT <= 0 && !v.builds.temple[g]).length;
       let unripe = 0, fields = 0, fx = 0, fz = 0;
       for (const c of W.fields) if (W.vown[c] === v.id) { fields++; fx += W.CX[c]; fz += W.CZ[c]; if (W.grow[c] < 0.8) unripe++; }
-      const fires = Math.min(8, [...W.burning].filter((c) => W.vown[c] === v.id && v.cost[c] < 14).length);
+      const fires = Math.min(8, [...W.burning].filter((c) => W.vown[c] === v.id && v.cost[c] < 20).length);
       const wishV = v.wish ? v.wish.reward + shaky * 0.8 : 0, wk = v.wish ? v.wish.kind : '';
       const trick = G.way === 'trickster' ? 1.5 : 1;
       // help: worth more the more of the village is yours, plus whoever you might win over
       const R = POWERS.bless.r + 0.5, inR = (p) => dist(p.x, p.z, v.x, v.z) < R;
       const bSick = mineP.filter((p) => p.sick > 0 && inR(p)).length, bDull = mineP.filter((p) => p.wonderT <= 5 && !v.builds.temple[g] && inR(p)).length, bShaky = others.filter((p) => p.mood <= 3 && inR(p)).length;
-      add('bless', { x: v.x, z: v.z }, way.help * (bSick * 2 + bDull * 0.6 + (v.food < v.pop ? unripe * 0.12 * share : 0) + fires * 0.3 * share + bShaky * 0.5 * Math.min(3, left) * trick + (['heal', 'fire', 'food'].includes(wk) ? wishV : 0)));
+      add('bless', { x: v.x, z: v.z }, way.help * (bSick * 2 + bDull * 0.6 + (v.food < v.pop ? unripe * 0.05 * share : 0) + fires * 0.3 * share + bShaky * 0.5 * Math.min(3, left) * trick + (['heal', 'fire', 'food'].includes(wk) ? wishV : 0)));
       if (wk === 'water' && has('well')) add('well', { village: v.id }, wishV + 5 * share);
       if (wk === 'homes' && has('raise_houses')) add('raise_houses', { village: v.id }, wishV + 4 * share);
       if (wk === 'temple' && has('temple')) add('temple', { village: v.id }, wishV + 8 * share);
@@ -1321,6 +1592,15 @@
       if (has('temple') && mineP.length >= 5 && left >= 3) add('temple', { village: v.id }, way.build * mineP.length * 0.25 * Math.min(left, 6));
       if (has('omen')) add('omen', { x: v.x, z: v.z }, dull * 0.35 + shaky * 0.6 + 1);
       if (has('missionaries') && !own && shaky >= 2) add('missionaries', { village: v.id }, shaky * 1.3);
+      // new village cards that work wherever your believers are
+      if (has('storytellers')) add('storytellers', { village: v.id }, shaky * 1.1 + dull * 0.3);
+      if (has('lanterns')) { let far = 0; for (const u of W.villages) if (u.alive && u !== v && dist(u.x, u.z, v.x, v.z) < 22) for (const p of peopleOf(W, u)) if (p.god !== g && p.mood <= 3) far++; add('lanterns', { village: v.id }, far * 0.35 + dull * 0.3 + shaky * 0.2); }
+      if (has('rainbow') && mineP.length >= 6) add('rainbow', { x: v.x, z: v.z }, Math.floor(mineP.filter((p) => dist(p.x, p.z, v.x, v.z) < 10).length / 2) * 1.1 + dull * 0.2);
+      if (has('dread') && mineP.length >= 4) add('dread', { village: v.id }, mineP.length * (G.way === 'cruel' ? 1 : 0.6) * (left <= 4 ? 1.2 : 0.8));
+      if (has('miracle_child') && mineP.length && !ps.some((p) => p.prophet && p.god === g) && v.pop >= 5) add('miracle_child', { village: v.id }, way.help * (3 + (1 - share) * v.pop * 0.3) * late);
+      if (has('herbs') && sick >= 2) add('herbs', { x: v.x, z: v.z }, sick * 1.4);
+      if (has('healer') && share >= 0.5 && (sick >= 1 || v.pop >= 12)) add('healer', { village: v.id }, way.build * (1.5 + sick * 1.8));
+      if (has('star_fall') && share >= 0.7 && dull >= 3) add('star_fall', { x: v.x + 6, z: v.z + 4 }, dull * 0.35 + 0.5);
       if ((has('fire_festival') || has('harvest_feast')) && v.mood < 3.8 && v.pop >= 5) { if (has('harvest_feast')) add('harvest_feast', { village: v.id }, mineP.length * 0.5); if (has('fire_festival')) add('fire_festival', { village: v.id }, mineP.length * 0.55); }
       if (own) {
         if (has('raise_houses')) add('raise_houses', { village: v.id }, way.build * (v.homeless ? v.homeless * 1.6 : v.pop >= v.houses.length * HOUSE_CAP - 3 ? 3 : 0));
@@ -1329,26 +1609,46 @@
         if (has('palisade')) add('palisade', { village: v.id }, way.build * (W.animals.some((a) => a.k === 'wolf' && !a.dead && dist(a.x, a.z, v.x, v.z) < 14) ? 5 : v.pop >= 10 ? 1.6 : 0));
         if (has('grow') && v.level < 2 && v.pop >= v.houses.length * HOUSE_CAP - 2 && left >= 3) add('grow', { village: v.id }, way.build * 8);
         if (has('dock') && v.shoreCell >= 0 && v.food < v.pop * 2) add('dock', { village: v.id }, way.build * 4);
-        if (has('rain') && v.food < v.pop && unripe > 3 && W.season < 3) add('rain', { x: v.x, z: v.z }, unripe * 0.5);
-        if (has('fertile') && W.season < 2) add('fertile', { x: v.x, z: v.z }, way.build * (2 + unripe * 0.15));
-        if (has('herds') && v.food < v.pop) add('herds', { x: v.x + 4, z: v.z }, 3.5);
-        if (has('bloom') && v.wood < 10) add('bloom', { x: v.x + 5, z: v.z + 3 }, 3.5);
+        if (has('market') && (v.food < v.pop || v.wood < 8)) add('market', { village: v.id }, way.build * (3 + dull * 0.3));
+        if (has('woodpile') && v.wood < 6) add('woodpile', { village: v.id }, W.season >= 2 ? 5 : 3);
+        if (has('mill') && fields >= 18 && left >= 3) add('mill', { village: v.id }, way.build * (2 + fields * 0.07));
+        if (has('irrigation') && fields >= 18 && left >= 3) add('irrigation', { village: v.id }, way.build * (1.5 + fields * 0.05));
+        if (has('statue') && mineP.length >= 6 && left >= 3) add('statue', { village: v.id }, way.build * (3 + dull * 0.4) * Math.min(1, left / 5));
+        if (has('wedding') && v.houses.length * HOUSE_CAP + 2 - v.pop > 0 && v.pop >= 4) add('wedding', { village: v.id }, mineP.length * 0.25 + 2.5);
+        if (has('flock') && v.food < v.pop * 1.5) for (let k = 0; k < 4; k++) { const a = W.rng() * 6.28, x = v.x + Math.cos(a) * 7, z = v.z + Math.sin(a) * 7; if (check(W, g, 'flock', { x, z }).ok) { add('flock', { x, z }, 4); break; } }
+        if (has('shoal') && v.shoreCell >= 0 && (v.jobs.fish || 0) >= 1) add('shoal', { x: W.CX[v.shoreCell], z: W.CZ[v.shoreCell] }, 3 * (v.jobs.fish || 1));
+        if (has('sunshine') && W.season < 2 && unripe > 8) add('sunshine', { x: v.x, z: v.z }, unripe * 0.1 + dull * 0.2);
+        if (has('grove') && mineP.length >= 6 && dull >= 2) for (let k = 0; k < 4; k++) { const a = W.rng() * 6.28, x = v.x + Math.cos(a) * 3.5, z = v.z + Math.sin(a) * 3.5; if (check(W, g, 'grove', { x, z }).ok) { add('grove', { x, z }, 2.5 + dull * 0.5); break; } }
+        if (has('spring') && (v.waterCell < 0 || v.cost[v.waterCell] > 10)) for (let k = 0; k < 4; k++) { const a = W.rng() * 6.28, x = v.x + Math.cos(a) * 3, z = v.z + Math.sin(a) * 3; if (check(W, g, 'spring', { x, z }).ok) { add('spring', { x, z }, 5); break; } }
+        if (has('rain') && v.food < v.pop && unripe > 8 && W.season < 3) add('rain', { x: v.x, z: v.z }, unripe * 0.2);
+        if (has('fertile') && W.season < 2) add('fertile', { x: v.x, z: v.z }, way.build * (2 + unripe * 0.06));
+        if (has('herds') && v.food < v.pop) add('herds', { x: v.x + 6, z: v.z }, 3.5);
+        if (has('bloom') && v.wood < 10) add('bloom', { x: v.x + 10, z: v.z + 5 }, 3.5);
         if (has('outpost') && v.pop >= 9 && left >= 4) {
-          for (let k = 0; k < 6; k++) { const a = W.rng() * 6.28, r = 9 + W.rng() * 6, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r; if (check(W, g, 'outpost', { x, z }).ok) { add('outpost', { x, z }, way.build * 7); break; } }
+          for (let k = 0; k < 6; k++) { const a = W.rng() * 6.28, r = 12 + W.rng() * 8, x = v.x + Math.cos(a) * r, z = v.z + Math.sin(a) * r; if (check(W, g, 'outpost', { x, z }).ok) { add('outpost', { x, z }, way.build * 7); break; } }
         }
       }
       // harm: worth more the less of the village is yours, and more against whoever leads
       if (share < 0.5 && left >= 1) {
         const m = majority(W, v), k = way.wrath * (m === praiseLead ? 1.5 : 1) * (1 - share) * (share > 0 ? 0.6 : 1);
-        if (fields >= 5) add('curse', { x: fx / fields, z: fz / fields }, k * fields * 0.35);
+        if (fields >= 12) add('curse', { x: fx / fields, z: fz / fields }, k * fields * 0.15);
         if (has('plague') && v.pop >= 6) add('plague', { village: v.id }, k * 6);
         if (has('discord')) add('discord', { village: v.id }, k * others.length * 0.4);
-        if (has('locusts') && fields >= 6) add('locusts', { x: fx / fields, z: fz / fields }, k * fields * 0.4);
-        if (has('drought') && fields >= 6) add('drought', { x: v.x, z: v.z }, k * fields * 0.35);
-        if (has('wolves')) add('wolves', { x: v.x + 3, z: v.z + 3 }, k * 3.5 * (v.builds.palisade ? 0.2 : 1));
+        if (has('locusts') && fields >= 14) add('locusts', { x: fx / fields, z: fz / fields }, k * fields * 0.17);
+        if (has('drought') && fields >= 14) add('drought', { x: v.x, z: v.z }, k * fields * 0.15);
+        if (has('wolves')) add('wolves', { x: v.x + 5, z: v.z + 5 }, k * 3.5 * (v.builds.palisade ? 0.2 : 1));
         if (has('thunderstorm')) add('thunderstorm', { x: v.x, z: v.z }, k * 4);
-        if (has('volcano') && G.praise > 18) add('volcano', { x: v.x + 4, z: v.z + 2 }, k * 9);
-        if (has('rift') && fields >= 4) add('rift', { line: [[v.x - 5, v.z - 2], [v.x + 5, v.z + 2]] }, k * 5);
+        if (has('volcano') && G.praise > 18) add('volcano', { x: v.x + 5, z: v.z + 3 }, k * 9);
+        if (has('quake') && v.houses.length >= 4) add('quake', { x: v.x, z: v.z }, k * v.houses.length * 0.5);
+        if (has('gale')) add('gale', { x: v.x, z: v.z }, k * v.pop * 0.22);
+        if (has('blizzard') && fields >= 10) add('blizzard', { x: v.x, z: v.z }, k * (fields * 0.08 + v.pop * 0.15));
+        if (has('flood') && fields >= 10) add('flood', { x: v.x, z: v.z }, k * fields * 0.1);
+        if (has('great_wave') && v.shoreCell >= 0) add('great_wave', { x: W.CX[v.shoreCell], z: W.CZ[v.shoreCell] }, k * (3 + fields * 0.06));
+        if (has('rats') && v.food >= 8) add('rats', { village: v.id }, k * Math.min(v.food, 20) * 0.25);
+        if (has('spark')) { const c = fireSpot(W, v); if (c >= 0) add('spark', { x: W.CX[c], z: W.CZ[c] }, k * 3); }
+        if (has('desecrate') && Object.keys(v.builds.temple).some((t) => +t !== g)) add('desecrate', { village: v.id }, k * 8);
+        if (has('silence')) { const pr = ps.filter((p) => p.prophet && p.god !== g).length; if (pr) add('silence', { village: v.id }, k * pr * 4); }
+        if (has('rift') && fields >= 10) add('rift', { line: [[v.x - 6, v.z - 3], [v.x + 6, v.z + 3]] }, k * 5);
       }
     }
     if (has('call')) add('call', null, 3);
@@ -1356,6 +1656,6 @@
     return opts[0] || null;
   }
 
-  return { newWorld, step, cast, check, costOf, forecast, believers, majority, peopleOf, villageNear, personNear, inInfl, cellAt, walkable, fireSpot,
-    DT, PHASE, PHASES, DRAW, HAND_MAX, SEASONS, LEVELS, GODS, POWERS, CARDS, DECK, WISHES, HOUSE_CAP, GAP, WILD, FIELD, ASH, CRACK, SICK_DIE, praiseOf };
+  return { newWorld, step, cast, check, costOf, forecast, believers, majority, peopleOf, villageNear, personNear, inInfl, cellAt, walkable, fireSpot, farms, farmsOf, blockCells, FB,
+    DT, PHASE, PHASES, DRAW, HAND_MAX, SEASONS, LEVELS, GODS, POWERS, CARDS, DECK, WISHES, WRATH, HOUSE_CAP, GAP, WILD, FIELD, ASH, CRACK, WALL, SICK_DIE, praiseOf };
 });
