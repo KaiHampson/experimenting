@@ -384,6 +384,8 @@
     const passes = [...passBest.values()].map((p) => ({ a: p.a, b: p.b, x: p.x, y: p.y, h: p.hh, gate: p.gate, cell: p.cell, name: '' }));
     return { borders, passes };
   }
+  // smoothed lines along every edge between two different labels (both >= 0): plot and region outlines for a game
+  function labelEdges(L, labels) { return traceBorders(L, labels, null, new Float32Array(L.N * L.N)).borders; }
   // greedy colouring so neighbouring regions never share a tint
   function colourRegions(regions) {
     const order = regions.slice().sort((a, b) => b.neighbours.length - a.neighbours.length);
@@ -545,13 +547,15 @@
 
   /* ---------- editing ---------- */
   // mode: 'raise' | 'lower' | 'smooth' | 'flatten'; r in world units; amt per call (about 0.02 for a gentle stroke)
-  function brush(L, x, z, r, amt, mode) {
+  // mask (optional): cells set to 1 are locked and never change
+  function brush(L, x, z, r, amt, mode, mask) {
     const { N, h } = L, [cx, cy] = toGrid(L, x, z), rc = r / L.cell, x0 = Math.max(1, Math.floor(cx - rc)), x1 = Math.min(N - 2, Math.ceil(cx + rc));
     const y0 = Math.max(1, Math.floor(cy - rc)), y1 = Math.min(N - 2, Math.ceil(cy + rc)), c = mode === 'smooth' ? h.slice() : null;
     const h0 = sample(L, h, cx, cy);
     for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) {
       const d = Math.hypot(gx - cx, gy - cy) / rc; if (d >= 1) continue;
       const f = (1 - d * d) ** 2, i = gy * N + gx;
+      if (mask && mask[i]) continue;
       if (mode === 'raise') h[i] += amt * f;
       else if (mode === 'lower') h[i] -= amt * f;
       else if (mode === 'smooth') { let s = 0; for (let k = 0; k < 8; k++) s += c[i + NX[k] + NY[k] * N]; h[i] += (s / 8 - h[i]) * Math.min(1, amt * 14 * f); }
@@ -563,5 +567,5 @@
     for (let gy = 0; gy < N; gy++) for (let gx = 0; gx < N; gx++) if (gx < e || gy < e || gx >= N - e || gy >= N - e) { const i = gy * N + gx; if (h[i] > -0.06) h[i] = -0.06; }
   }
 
-  return { create, analyse, brush, contours, chaikin, chamfer, nest, sample, toWorld, toGrid, cellAt, metres, width, km2, trees, describe, rng, hash, BIOMES, B };
+  return { create, analyse, brush, contours, chaikin, chamfer, nest, labelEdges, sample, toWorld, toGrid, cellAt, metres, width, km2, trees, describe, rng, hash, BIOMES, B };
 });

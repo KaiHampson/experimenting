@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Watershed</title>
+<meta name="claude:search" content="Watershed, a turn-based card game on one continuous 3D island with rivers, peaks, lakes and watershed regions. You and three computer players claim blocks of land, build mills, quarries and monuments, and reshape the ground with cards that raise hills, dig channels and dam rivers. Land produces harvest and stone from its fields, forests, rivers and bare rock; every season the player who holds most of a region and its summit scores. Ten seasons, always one winner. Inked toon-shaded low-poly look.">
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+<style>
+/* VOICE: a friendly board-game host: short, concrete, always says what to do next and why a move won't work.
+   IDEA: a land-grab card game where the ground itself moves; your hand is how you act, the island is the board.
+   PICTURE: the inked island, full bleed, tinted by who holds it, with buildings standing on the blocks.
+   COLOUR and TYPE: the art kit's paper cards, 3px ink borders and heavy rounded type; one colour per player; yellow accent.
+   LAYOUT: map edge to edge; the season and scores top left, a block card top right, the hand of cards along the bottom. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; font-family: var(--font); color: var(--ink); }
+* { box-sizing: border-box; min-width: 0; }
+#view { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+#three { position: absolute; inset: 0; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ic { width: 16px; height: 16px; vertical-align: -3px; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; flex: none; }
+.ic.h { fill: #f2c14e; } .ic.s { fill: #c3bab0; } .ic.p { fill: var(--accent); }
+/* scores */
+#score { position: fixed; left: 10px; top: 10px; z-index: 6; padding: 8px 10px 8px; width: 286px; }
+#score .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 5px; }
+#score h1 { margin: 0; font-size: 20px; font-weight: 900; letter-spacing: -.3px; line-height: 1; }
+#score .season { font-size: 12.5px; font-weight: 850; color: var(--muted); margin-left: auto; white-space: nowrap; }
+#score .rows { display: grid; gap: 3px; }
+.prow { display: grid; grid-template-columns: 14px 1fr auto; gap: 4px 7px; align-items: center; padding: 3px 6px; border-radius: 9px; border: 2px solid transparent; font-size: 13px; font-weight: 850; position: relative; }
+.prow.now { border-color: var(--ink); background: #fff; }
+.prow .dot { width: 13px; height: 13px; }
+.prow .pts { font-size: 15px; font-weight: 900; display: flex; align-items: center; gap: 3px; }
+.prow .pts small { font-size: 11px; font-weight: 850; color: var(--muted); }
+.prow .res { grid-column: 2 / 4; display: flex; gap: 9px; font-size: 11.5px; font-weight: 800; color: #3b3446; margin-top: -2px; }
+.prow .res span { display: inline-flex; align-items: center; gap: 2px; }
+.prow .res .ic { width: 13px; height: 13px; vertical-align: -2px; }
+.prow .think { font-size: 11px; font-weight: 850; color: var(--muted); }
+/* top right */
+.corner { position: fixed; right: 10px; top: 10px; z-index: 6; display: flex; gap: 6px; }
+.corner .btn { min-height: 38px; box-shadow: 0 3px 0 var(--ink); }
+#info { position: fixed; right: 10px; top: 58px; z-index: 5; width: 300px; padding: 9px 12px 10px; font-size: 12.5px; font-weight: 750; line-height: 1.35; pointer-events: none; }
+#info b.t { display: block; font-size: 16px; font-weight: 900; line-height: 1.15; }
+#info .k { color: var(--muted); font-weight: 800; }
+#info .yl { display: flex; gap: 10px; margin: 5px 0 2px; font-size: 14px; font-weight: 900; }
+#info .yl span { display: inline-flex; gap: 3px; align-items: center; }
+#info .sub { margin-top: 5px; padding-top: 5px; border-top: 2px dashed var(--line); }
+#info .verdict { margin: 7px 0 0; }
+/* the hand */
+#tray { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 6; width: min(1060px, calc(100vw - 16px)); padding: 7px 9px 8px; display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; }
+#tray .me { display: grid; gap: 4px; font-size: 13px; font-weight: 850; align-self: stretch; align-content: center; padding-right: 2px; max-width: 150px; }
+#tray .me .plays { flex-wrap: wrap; }
+#tray .me .big { display: flex; align-items: center; gap: 5px; font-size: 19px; font-weight: 900; }
+#tray .me .big .ic { width: 21px; height: 21px; }
+#tray .me .big .full { color: var(--bad); }
+#tray .me .plays { display: flex; gap: 4px; align-items: center; font-size: 11.5px; color: var(--muted); }
+#tray .me .plays i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--ink); background: var(--accent); display: inline-block; }
+#tray .me .plays i.used { background: #fff; }
+#tray .me .plays .xtra { color: var(--bad); font-weight: 900; display: inline-flex; align-items: center; gap: 2px; }
+#tray .me .plays .xtra .ic { width: 12px; height: 12px; }
+#hand .gcard .band em.extra { background: #ffe3ea; }
+#hand { display: flex; gap: 7px; overflow-x: auto; padding: 3px 2px 5px; scrollbar-width: thin; touch-action: pan-x; }
+#hand .gcard { flex: 0 0 144px; min-height: 144px; cursor: pointer; font: inherit; padding: 0; position: relative; transition: transform .12s, box-shadow .12s; touch-action: pan-x; user-select: none; -webkit-user-select: none; }
+#hand .gcard:hover { transform: translateY(-3px); }
+#hand .gcard[aria-pressed=true] { transform: translateY(-6px); box-shadow: 0 0 0 4px var(--accent), 0 6px 0 var(--ink); }
+#hand .gcard.off { background: #ece7f0; }
+#hand .gcard.off > b, #hand .gcard.off p { opacity: .6; }
+#hand .gcard .band em { display: inline-flex; gap: 2px; align-items: center; }
+#hand .gcard .band em .ic { width: 13px; height: 13px; vertical-align: -2px; }
+#hand .gcard .cf { display: flex; gap: 3px; align-items: center; flex-wrap: wrap; }
+#hand .gcard .cf .ic { width: 12px; height: 12px; }
+#hand .gcard .why { display: block; margin: -2px 8px 6px; font-size: 11px; font-weight: 900; color: var(--bad); }
+#hand .gcard:focus-visible, .btn:focus-visible { outline: 3px solid #2f7bff; outline-offset: 2px; }
+#tray .acts { display: grid; gap: 6px; align-self: stretch; align-content: center; }
+#tray .acts .btn { white-space: nowrap; }
+#end.ready { background: var(--accent); color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
+#hint { grid-column: 1 / 4; font-size: 13px; font-weight: 800; color: #3b3446; padding: 0 2px; min-height: 18px; }
+#hint b { color: var(--ink); }
+.ghost { position: fixed; z-index: 60; pointer-events: none; transform: translate(-50%, -60%) rotate(-4deg) scale(.82); opacity: .92; width: 136px; }
+/* names on the map */
+.ml { position: absolute; left: 0; top: 0; white-space: nowrap; font: 900 12px/1.2 var(--font); color: var(--ink); will-change: transform; }
+.ml.region { font-size: 14.5px; color: #fff; text-shadow: 0 0 3px #0e0a16, 0 0 3px #0e0a16, 0 2px 0 #0e0a16; letter-spacing: .02em; display: flex; align-items: center; gap: 4px; }
+.ml.region i { width: 11px; height: 11px; border-radius: 50%; border: 2px solid #0e0a16; background: var(--c); display: inline-block; box-shadow: 0 1px 0 #0e0a16; }
+.ml.peak { font-size: 11px; background: #fff; border: 2px solid var(--ink); border-radius: 7px; padding: 0 5px; box-shadow: 0 2px 0 var(--ink); }
+.ml.sum { font-size: 0; }
+.ml.sum svg { width: 17px; height: 15px; display: block; filter: drop-shadow(0 1.5px 0 #0e0a16); }
+.ak-toasts { right: auto !important; left: 10px !important; top: calc(var(--topH, 250px) + 10px) !important; width: 286px !important; align-items: stretch !important; }
+.ak-toasts .toast { font-size: 12.5px; padding: 5px 10px; }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff8ec; font: 900 20px var(--font); z-index: 90; background: #28598a; }
+/* rules and the end of the game */
+.overlay .card h2 { margin: 12px 0 4px; font-size: 16px; font-weight: 900; }
+.overlay .card p, .overlay .card li { font-size: 14px; font-weight: 700; line-height: 1.4; margin: 4px 0; }
+.overlay .card ul { padding-left: 20px; margin: 4px 0; }
+.overlay .card .kinds { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 8px 0; }
+.overlay .card .kinds div { border: 2.5px solid var(--ink); border-radius: 10px; padding: 5px 8px; font-size: 12.5px; font-weight: 750; background: var(--kc); line-height: 1.3; }
+.overlay .card .kinds b { display: block; font-size: 13.5px; }
+.overlay .card .go-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.rank { display: grid; gap: 4px; margin: 10px 0; }
+.rank div { display: grid; grid-template-columns: 26px 16px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 8px; border: 2.5px solid var(--ink); border-radius: 10px; font-weight: 850; background: #fff; }
+.rank div.win { background: var(--accent); }
+.rank small { color: var(--muted); font-weight: 800; }
+@media (max-width: 720px) {
+  #score { left: 6px; right: 6px; top: 6px; width: auto; padding: 6px 8px; }
+  #score h1 { font-size: 17px; }
+  #score .rows { grid-template-columns: 1fr 1fr; gap: 2px 4px; }
+  .prow { padding: 2px 4px; font-size: 12px; gap: 2px 5px; }
+  .prow .pts { font-size: 13.5px; }
+  .prow .res { gap: 6px; font-size: 11px; }
+  .corner { top: auto; bottom: calc(var(--trayH, 200px) + 14px); right: 6px; }
+  .corner .btn { min-height: 34px; padding: 2px 9px; font-size: 13px; }
+  #info { left: 6px; right: 6px; top: calc(var(--topH, 100px) + 12px); width: auto; padding: 6px 10px 7px; font-size: 12px; }
+  #info .more { display: none; }
+  #tray { width: calc(100vw - 12px); bottom: 6px; padding: 5px 6px 6px; grid-template-columns: 1fr auto; }
+  #tray .me { grid-column: 1 / 2; grid-template-columns: auto auto; justify-content: start; gap: 2px 12px; align-items: center; max-width: none; }
+  #tray .me .big { font-size: 16px; } #tray .me .big .ic { width: 18px; height: 18px; }
+  #hand { grid-column: 1 / 3; grid-row: 2; }
+  #tray .me .inc { display: none; }
+  #hand { padding-bottom: 3px; }
+  #hand .gcard { flex-basis: 118px; min-height: 118px; }
+  #hand .gcard > b { font-size: 13.5px; padding-top: 2px; }
+  #hand .gcard p { font-size: 10.5px; margin-bottom: 3px; }
+  #hand .gcard .cf { padding-bottom: 4px; font-size: 10.5px; }
+  #hand .gcard .why { font-size: 10.5px; margin-bottom: 3px; }
+  #hand .gcard .band { font-size: 9.5px; letter-spacing: .02em; padding: 1px 5px; min-height: 22px; }
+  .ak-toasts .toast:nth-last-child(n+3) { display: none; }
+  #tray .acts { grid-column: 2; grid-row: 1; grid-auto-flow: column; }
+  #tray .acts .btn.big { font-size: 14px; min-height: 36px; padding: 2px 12px; }
+  #hint { grid-row: 3; grid-column: 1 / 3; font-size: 12px; }
+  .ak-toasts { top: auto !important; left: 6px !important; bottom: calc(var(--trayH, 200px) + 14px); width: calc(100vw - 150px) !important; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div id="loading">Raising the island…</div>
+<div id="view"><div id="three"></div><div id="labels"></div></div>
+<section id="score" class="card" aria-label="Scores">
+  <div class="head"><h1>Watershed</h1><span class="season" id="season">Season 1 of 10</span></div>
+  <div class="rows" id="rows"></div>
+</section>
+<div class="corner">
+  <button class="btn" id="rulesBtn" title="How to play">Rules</button>
+  <button class="btn" id="newBtn" title="Start a new game on a new island">New game</button>
+</div>
+<aside id="info" class="card hide" aria-live="polite"></aside>
+<footer id="tray" class="card" aria-label="Your hand">
+  <div class="me" id="me"></div>
+  <div id="hand" role="group" aria-label="Cards"></div>
+  <div class="acts">
+    <button class="btn small" id="toss" title="Throw away the chosen card (one a turn) to draw a new one next turn">Toss card</button>
+    <button class="btn go big" id="end" title="End your turn (Enter)">End turn</button>
+  </div>
+  <div id="hint" aria-live="polite"></div>
+</footer>
+<script src="art-kit.js"></script>
+<script src="js/land.js"></script>
+<script src="js/rules.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/style-ink.js"></script>
+<script src="js/board.js"></script>
+<script src="js/game.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+window.WATERSHED_APP(THREE, { mergeGeometries, OrbitControls });
+</script>
+</body>
+</html>

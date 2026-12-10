@@ -99,6 +99,7 @@
         if (ny < 0.74 && bi !== B.SNOW) c.lerp(ROCK, Math.min(1, (0.74 - ny) * 3));
         c.offsetHSL(0, 0, jt);
         if (ov.regions && L.region[i] >= 0) c.lerp(TINT[L.regions[L.region[i]].color], 0.34);
+        if (ov.tint) { const t = ov.tint(i); if (t) c.lerp(t[0], t[1]); }
       };
       for (let j = 0; j < Mv - 1; j++) for (let i = 0; i < Mv - 1; i++) {
         const a = j * Mv + i, b = a + 1, cc = a + Mv, d = cc + 1;
@@ -123,12 +124,12 @@
     function buildShores() {
       const N = L.N, f = new Float32Array(N * N);
       for (let i = 0; i < f.length; i++) f[i] = L.sea[i] ? L.h[i] : Math.max(L.h[i], 0.001);
-      const coast = LAND.contours(f, N, 0).map((l) => ({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => 0.05, 0.36, 0), o: { closed: l.closed } }));
-      const surf = LAND.contours(f, N, -0.035).map((l) => ({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => 0.03, 0.2, 0), o: { closed: l.closed } }));
+      const coast = LAND.contours(f, N, 0).map((l) => ({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => 0.05, 0.22, 0), o: { closed: l.closed } }));
+      const surf = LAND.contours(f, N, -0.035).map((l) => ({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => 0.03, 0.16, 0), o: { closed: l.closed } }));
       const shores = [];
       for (const lk of L.lakes) {
         const m = new Float32Array(N * N); for (let i = 0; i < m.length; i++) m[i] = L.lake[i] === lk.id ? 1 : 0;
-        for (const l of LAND.contours(m, N, 0.5)) shores.push({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => lk.level * L.HS + 0.05, 0.28, 0), o: { closed: l.closed } });
+        for (const l of LAND.contours(m, N, 0.5)) shores.push({ pts: V.drape(L, LAND, LAND.chaikin(l.pts, l.closed, 2), () => lk.level * L.HS + 0.05, 0.17, 0), o: { closed: l.closed } });
       }
       const ink = V.ribbons(coast.concat(shores)), foam = V.ribbons(surf);
       const gi = new THREE.Group();
@@ -140,7 +141,7 @@
       const under = [], over = [];
       for (const r of L.rivers) for (const run of V.riverRuns(L, LAND, r)) {
         const a = [], b = [];
-        for (let k = 0; k < run.length; k += 3) { const y = heightAt(run[k], run[k + 1]) + 0.22; a.push(run[k], y, run[k + 1], run[k + 2] + 0.3); b.push(run[k], y + 0.03, run[k + 1], run[k + 2]); }
+        for (let k = 0; k < run.length; k += 3) { const y = heightAt(run[k], run[k + 1]) + 0.22; a.push(run[k], y, run[k + 1], run[k + 2] + 0.16); b.push(run[k], y + 0.03, run[k + 1], run[k + 2]); }
         under.push(a); over.push(b);
       }
       const gr = new THREE.Group(), gu = V.ribbons(under), go = V.ribbons(over);
@@ -150,7 +151,7 @@
     }
     function buildBorders() {
       if (!ov.regions) { V.swap(group, 'borders', null); return; }
-      const list = L.borders.map((b) => V.drape(L, LAND, b.pts, heightAt, 0.42, 0.35, 0));
+      const list = L.borders.map((b) => V.drape(L, LAND, b.pts, heightAt, 0.3, 0.35, 0));
       const g = V.ribbons(list, { dash: [1.1, 0.7] });
       const m = g ? new THREE.Mesh(g, M.border) : null;
       if (m) { m.layers.set(K.LAYER_FX); m.renderOrder = 7; }
@@ -188,7 +189,7 @@
       title: 'Inked', blurb: 'Toon-shaded 3D with black ink lines, from the art kit. The most character; heights read from the shading.',
       show(on) {
         group.visible = on;
-        if (on) { S.scene.background = C('#28598a'); S.scene.fog = new THREE.Fog('#28598a', 160, 420); K.set({ method: 'both', px: 2.2, bands: 3, lod: [9, 20] }); }
+        if (on) { S.scene.background = C('#28598a'); S.scene.fog = new THREE.Fog('#28598a', 160, 420); K.set({ method: 'both', px: ctx.inkPx || 1.4, bands: 3, lod: [9, 20] }); }
       },
       build(land, quick) {
         L = land; buildGround(); buildShores(); buildRivers(); buildBorders(); buildFlags();
@@ -197,6 +198,8 @@
         this.builtVer = L.ver;
       },
       overlay(o) { const was = ov.regions; ov = Object.assign({}, o); if (L && was !== ov.regions) { buildGround(); buildBorders(); } },
+      retint() { if (L) buildGround(); },
+      group,
       pick(cx, cy) { return V.pick(S, cx, cy, heightAt, L ? L.HS * 1.4 : 30); },
       project(x, y, z) { return S.toScreen([x, y, z]); },
       cursor,
