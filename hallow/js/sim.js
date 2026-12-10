@@ -60,7 +60,7 @@
     channel: { name: 'Carve River', kind: 'Earth', cost: 5, target: 'line', text: 'Draw a line: a channel is carved along it. Downhill, water follows it to new fields.' },
     landslide: { name: 'Landslide', kind: 'Earth', cost: 4, target: 'area', r: 3.2, text: 'A hillside slumps into a mound. Across a river, it dams the water into a lake.' },
     volcano: { name: 'Fire Mountain', kind: 'Earth', cost: 11, target: 'area', r: 5, text: 'A volcano bursts up. Everything around it burns, then the ash makes rich fields.' },
-    rain: { name: 'Rain', kind: 'Sky', cost: 4, target: 'area', r: 9, text: 'Rain for a while: crops grow three times as fast, fires go out and villages fill their water.' },
+    rain: { name: 'Rain', kind: 'Sky', cost: 4, target: 'area', r: 9, text: 'Rain for a while: crops grow three times as fast, droughts and fires end, and villages fill their water.' },
     drought: { name: 'Drought', kind: 'Sky', cost: 6, target: 'area', r: 10, text: 'A long dry spell: crops wither, streams are no use for water, and fires spread fast.' },
     thunderstorm: { name: 'Thunderstorm', kind: 'Sky', cost: 5, target: 'area', r: 9, text: 'Lightning strikes again and again: trees and fields catch fire.' },
     omen: { name: 'Omen in the Sky', kind: 'Sky', cost: 5, target: 'area', r: 14, text: 'A sign in the sky. Your believers who see it are full of wonder; unhappy people of other gods may turn to you.' },
@@ -1274,7 +1274,8 @@
         ev(W, { type: 'volcano', x: t.x, z: t.z });
         break;
       }
-      case 'rain': addEffect(W, { kind: 'rain', x: t.x, z: t.z, r: d.r, t: 30 }); for (const c of cellsIn(W, t.x, t.z, d.r)) if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); toAsh(W, c); } break;
+      case 'rain': { const n0 = W.effects.length; W.effects = W.effects.filter((e) => !(e.kind === 'drought' && dist(e.x, e.z, t.x, t.z) < e.r + d.r * 0.5)); if (W.effects.length !== n0) { wetMap(W); layout(W); } }
+        addEffect(W, { kind: 'rain', x: t.x, z: t.z, r: d.r, t: 30 }); for (const c of cellsIn(W, t.x, t.z, d.r)) if (W.fire[c] > 0) { W.fire[c] = 0; W.burning.delete(c); toAsh(W, c); } break;
       case 'drought': W.effects = W.effects.filter((e) => !(e.kind === 'rain' && dist(e.x, e.z, t.x, t.z) < e.r + d.r)); addEffect(W, { kind: 'drought', x: t.x, z: t.z, r: d.r, t: 55 }); break;
       case 'thunderstorm': addEffect(W, { kind: 'storm', x: t.x, z: t.z, r: d.r, t: 20 }); break;
       case 'omen': {
@@ -1474,7 +1475,8 @@
   function step(W) {
     if (W.over) return;
     const dt = DT;
-    W.t += dt; W.phaseT += dt;
+    // W.hold (the tutorial's lessons): the island lives on, but the season clock, nature's events and the computer gods wait
+    W.t += dt; if (!W.hold) W.phaseT += dt;
     for (const p of W.people) if (!p.dead) personStep(W, p, dt);
     for (const a of W.animals) if (!a.dead) animalStep(W, a, dt);
     effectsStep(W, dt);
@@ -1489,7 +1491,7 @@
       // wolves near people frighten them
       for (const a of W.animals) if (a.k === 'wolf') for (const p of W.people) if (dist(a.x, a.z, p.x, p.z) < 4) { p.fearT = Math.max(p.fearT, 12); if (!p.flee && p.sick <= 0 && !(p.task && p.task.k === 'journey')) { const v = W.villages[p.v]; releaseClaim(W, p); p.task = null; p.flee = true; setPath(W, p, v.cell); } }
     }
-    for (const G of W.gods) if (G.cpu) cpuStep(W, G);
+    if (!W.hold) for (const G of W.gods) if (G.cpu) cpuStep(W, G);
     if (W.phaseT >= PHASE) endPhase(W);
   }
   function payout(W) {

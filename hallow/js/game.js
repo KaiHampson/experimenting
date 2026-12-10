@@ -51,8 +51,16 @@ window.HALLOW_APP = function (THREE, libs) {
   /* ---------- game state ---------- */
   let W = null, acc = 0, ff = false, paused = false, sel = null, hoverPt = null, hoverKey = '', tapPend = null, lineDraw = null, focus = null, lastFocusDraw = 0;
   let labels = new Map(), msgs = { conv: [0, 0], lost: {}, t: 0 }, banner = null, maskSum = -1, lastHUD = 0;
-  function newGame(seed) {
-    W = SIM.newWorld(seed);
+  const TUT_SEED = 5, TUT = window.HALLOW_TUT;
+  function newGame(seed, tut) {
+    W = SIM.newWorld(tut ? TUT_SEED : seed);
+    if (tut) {
+      // the tutorial's island: a fixed map, a fixed hand, a little more praise, and the clock held until the lessons end
+      const me = W.gods[ME], v = W.villages[me.shrine.v];
+      W.discard.push(...me.hand.filter((k) => k !== 'outpost'));
+      me.hand = ['harvest_feast', 'road', 'rain', 'outpost']; me.praise = 16; v.food = Math.max(v.food, 12);
+      W.hold = true;
+    }
     acc = 0; ff = false; sel = null; focus = null; tapPend = null; lineDraw = null;
     for (const [, l] of labels) l.el.remove(); labels.clear();
     view.setWorld(W); view.setMask(null); view.preview(null);
@@ -61,6 +69,7 @@ window.HALLOW_APP = function (THREE, libs) {
     renderHand(); renderHUD(true); hint();
     showBanner(seasonName(0), 'Season 1 of ' + SIM.PHASES);
     W.events.length = 0;
+    if (TUT) { if (tut) TUT.start(window.HALLOW); else TUT.stop(); }
   }
   const home = () => { const sh = W.gods[ME].shrine; const v = W.villages[sh.v]; return v && v.alive ? v : sh; };
   function goHome(snap) {
@@ -77,7 +86,7 @@ window.HALLOW_APP = function (THREE, libs) {
     $('#season').textContent = `${SIM.SEASONS[W.season]} · ${Math.min(W.phase + 1, SIM.PHASES)} of ${SIM.PHASES}`;
     const left = Math.max(0, SIM.PHASE - W.phaseT);
     $('#clock').style.width = (100 * left) / SIM.PHASE + '%';
-    $('#secs').textContent = W.over ? 'over' : ff ? 'hurrying on…' : paused ? 'paused' : Math.ceil(left) + 's';
+    $('#secs').textContent = W.over ? 'over' : W.hold ? 'waiting' : ff ? 'hurrying on…' : paused ? 'paused' : Math.ceil(left) + 's';
     $('#rows').innerHTML = W.gods.map((G, g) => `<div class="prow ${g === ME ? 'me' : ''}" style="--c:${G.color}">${gdot(g)}<span class="nm">${esc(gname(g))}${g === ME ? '' : `<small>${G.done ? 'done' : 'acting'}</small>`}</span><span class="pts">${pr(Math.round(G.praise))}</span><span class="res">${ICON.people}${bel[g]} believers${W.over ? "" : ` · +${fc[g]} due`}</span></div>`).join('');
     const me = W.gods[ME];
     $('#me').innerHTML = `<span class="big">${pr(Math.round(me.praise))}</span><span class="inc">${W.over ? 'final praise' : `+${fc[ME]} due at season's end`}</span>`;
@@ -111,7 +120,7 @@ window.HALLOW_APP = function (THREE, libs) {
       el.title = defOf(el.dataset.key).text; el.addEventListener('click', () => choose(el.dataset.key));
       el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(el.dataset.key); } });
     }
-    renderHUD(true);
+    renderHUD(true); layout();
   }
   function choose(key) {
     if (!W || W.over) return;
@@ -225,7 +234,8 @@ window.HALLOW_APP = function (THREE, libs) {
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 8 || performance.now() - downAt.t > 600) return; // a drag turns the camera
     const pt = ink.pick(e.clientX, e.clientY);
     if (!sel) {
-      const p = personAtScreen(e.clientX, e.clientY, touchy ? 22 : 14), v = p ? null : villageAt(pt, 8);
+      // right on a village's square or banner, the village wins over the people standing there
+      const v0 = villageAt(pt, 2.4), p = v0 ? null : personAtScreen(e.clientX, e.clientY, touchy ? 22 : 14), v = p ? null : v0 || villageAt(pt, 8);
       setFocus(p ? { person: p.id } : v ? { village: v.id } : null);
       return;
     }
@@ -238,6 +248,13 @@ window.HALLOW_APP = function (THREE, libs) {
       act(sel.key, tapPend.t); tapPend = null; return;
     }
     act(sel.key, t);
+  });
+  // a village's name can be tapped too
+  $('#labels').addEventListener('click', (e) => {
+    const b = e.target.closest('.vl'); if (!b || !W) return;
+    const id = +b.dataset.v;
+    if (sel && sel.d.target === 'village') { const t = { village: id }; if (touchy && !(tapPend && tapPend.t.village === id)) { tapPend = { t }; view.preview(previewFor(t)); const r = SIM.check(W, ME, sel.key, t); hint(r.ok ? 'Tap again to do it.' : r.why); return; } tapPend = null; act(sel.key, t); return; }
+    if (!sel) setFocus({ village: id });
   });
   el3.addEventListener('contextmenu', (e) => { if (sel) { e.preventDefault(); cancel(); } });
   // WASD or the arrow keys glide over the island; Q and E turn round; R and F zoom
@@ -328,7 +345,7 @@ window.HALLOW_APP = function (THREE, libs) {
     for (const v of W.villages) {
       let l = labels.get(v.id);
       if (!v.alive) { if (l) { l.el.remove(); labels.delete(v.id); } continue; }
-      if (!l) { l = { el: document.createElement('div'), sig: '' }; l.el.className = 'vl'; box.appendChild(l.el); labels.set(v.id, l); }
+      if (!l) { l = { el: document.createElement('div'), sig: '' }; l.el.className = 'vl'; l.el.dataset.v = v.id; box.appendChild(l.el); labels.set(v.id, l); }
       const ps = SIM.peopleOf(W, v), faith = W.gods.map((G, g) => ps.filter((p) => p.god === g).length), n = ps.length || 1;
       const sig = `${faith.join(',')}|${v.wish ? v.wish.kind : ''}|${v.level}`;
       if (sig !== l.sig) {
@@ -381,7 +398,7 @@ window.HALLOW_APP = function (THREE, libs) {
         case 'phase': {
           ff = false;
           showBanner(seasonName(ev.phase), `Season ${ev.phase + 1} of ${SIM.PHASES}${ev.phase === SIM.PHASES - 1 ? ': the last' : ''} · you drew ${SIM.DRAW} cards`);
-          renderHand();
+          renderHand(); hint();
           break;
         }
         case 'over': ff = false; setTimeout(endScreen, 1200); break;
@@ -411,7 +428,14 @@ window.HALLOW_APP = function (THREE, libs) {
   }
 
   /* ---------- buttons ---------- */
-  function toggleDone() { if (!W || W.over) return; const me = W.gods[ME]; me.done = !me.done; if (me.done) cancel(); renderHUD(true); hint(me.done ? 'Done. When every god is done, the season hurries on. Pick a card or power to keep acting.' : undefined); }
+  function toggleDone() {
+    if (!W || W.over) return;
+    const block = TUT && TUT.blockDone(); if (block) { AK.toast(block, '', 3500); return; }
+    const me = W.gods[ME]; me.done = !me.done; if (me.done) cancel();
+    // in the tutorial's first season the computer gods wait for you
+    if (me.done && TUT && TUT.active()) for (const G of W.gods) G.done = true;
+    renderHUD(true); hint(me.done ? 'Done. When every god is done, the season hurries on. Pick a card or power to keep acting.' : undefined);
+  }
   function togglePause() { paused = !paused; renderHUD(true); }
   $('#done').addEventListener('click', toggleDone);
   $('#pause').addEventListener('click', togglePause);
@@ -422,6 +446,10 @@ window.HALLOW_APP = function (THREE, libs) {
   function closeRules() { $('#rules').classList.add('hide'); store.set('seen', 1); paused = false; renderHUD(true); }
   $('#rulesBtn').addEventListener('click', openRules);
   $('#rulesGo').addEventListener('click', closeRules);
+  $('#rulesTut').addEventListener('click', () => {
+    if (W && !W.over && (W.phase > 0 || W.gods[ME].spent > 0) && !confirm('Start the tutorial? This game will end.')) return;
+    closeRules(); newGame(0, true);
+  });
   // keep the toasts and info card clear of the score card and the tray
   function layout() {
     document.documentElement.style.setProperty('--topH', $('#score').getBoundingClientRect().bottom + 'px');
@@ -441,7 +469,7 @@ window.HALLOW_APP = function (THREE, libs) {
       let steps = 0;
       while (acc >= SIM.DT && steps < 12 && !W.over) { SIM.step(W); acc -= SIM.DT; steps++; }
       if (steps >= 12) acc = 0;
-      if (W.events.length) { const evs = W.events.slice(); W.events.length = 0; view.onEvents(evs); onEvents(evs); }
+      if (W.events.length) { const evs = W.events.slice(); W.events.length = 0; view.onEvents(evs); onEvents(evs); if (TUT) for (const e of evs) TUT.event(e); }
     }
     if (W) {
       view.frame(dt, Math.min(1, acc / SIM.DT), (now - t0) / 1000);
@@ -461,8 +489,10 @@ window.HALLOW_APP = function (THREE, libs) {
   requestAnimationFrame(loop);
   setTimeout(() => {
     const seed = +(new URLSearchParams(location.search).get('seed')) || (Math.random() * 1e6) | 0;
-    newGame(seed); layout();
-    if (!store.get('seen', 0)) openRules();
+    // the first time you play, the tutorial starts on its own island
+    const tut = !store.get('tut', 0);
+    newGame(seed, tut); layout();
   }, 30);
-  window.HALLOW = { get W() { return W; }, S, view, ink, newGame, choose, cancel, act, setFocus, toggleDone, togglePause, get paused() { return paused; }, set ff(v) { ff = v; } };
+  window.HALLOW = { get W() { return W; }, S, view, ink, store, layout, newGame, choose, cancel, act, setFocus, toggleDone, togglePause, goHome, toast: AK.toast,
+    get focus() { return focus; }, get sel() { return sel; }, get drawing() { return !!lineDraw; }, get paused() { return paused; }, set ff(v) { ff = v; } };
 };

@@ -957,6 +957,8 @@ i.sun { width: 12px; height: 12px; border-radius: 50%; background: var(--sun); b
     const renderer = new THREE.WebGLRenderer({ antialias: true });
     renderer.setPixelRatio(Math.min(o.pixelRatio || 2, devicePixelRatio));
     renderer.domElement.style.display = 'block'; renderer.domElement.style.touchAction = 'none';
+    // the canvas fills its box in CSS pixels; without this, a phone's high-density screen shows it at 2 or 3 times the size
+    if (el !== document.body) Object.assign(renderer.domElement.style, { width: '100%', height: '100%' });
     el.appendChild(renderer.domElement);
     const K = IW.makeInk(THREE, libs), SH = IW.makeShips(K), SP = IW.makeSpace(K, SH);
     if (o.ink) K.set(o.ink);

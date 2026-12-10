@@ -64,6 +64,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #tray .me { display: grid; gap: 3px; font-size: 12px; font-weight: 850; color: var(--muted); max-width: 120px; }
 #tray .me .big { display: flex; align-items: center; gap: 4px; font-size: 24px; font-weight: 900; color: var(--ink); }
 #tray .me .big .ic { width: 24px; height: 24px; }
+#cards { display: contents; }
 #powers { display: flex; gap: 6px; padding: 3px 0 5px; }
 #hand { display: flex; gap: 7px; overflow-x: auto; padding: 3px 2px 5px; scrollbar-width: thin; touch-action: pan-x; }
 #hand .empty { font-size: 13px; font-weight: 800; color: var(--muted); margin: 0; align-self: center; }
@@ -87,7 +88,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #hint b { color: var(--ink); }
 /* names, faith bars and wishes over the villages */
 .vl { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 900 12px/1.1 var(--font); color: #fff; text-shadow: 0 0 2px #0e0a16, 0 0 2px #0e0a16, 0 1px 0 #0e0a16; will-change: transform; white-space: nowrap; }
-.vl > b { font-size: 12.5px; }
+.vl > b { font-size: 12.5px; pointer-events: auto; cursor: pointer; padding: 1px 3px; }
 .vl.mine > b { color: var(--accent); }
 .vl .fb { display: flex; width: 46px; height: 7px; border: 2px solid #0e0a16; border-radius: 5px; overflow: hidden; background: #fff; box-shadow: 0 1px 0 #0e0a16; }
 .vl .fb i { background: var(--c); }
@@ -123,7 +124,32 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 .rank div.win { background: var(--accent); }
 .rank span:nth-child(4) { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; }
 .rank small { color: var(--muted); font-weight: 800; }
+/* the tutorial: the coach card, the ring it draws round what it means, and the dot that shows where to tap */
+#coach { position: fixed; z-index: 11; left: 10px; top: 260px; width: 330px; padding: 9px 13px 11px; max-height: calc(100vh - 420px); min-height: 0; overflow-y: auto; font-weight: 700; }
+#coach .cstep { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#coach h2 { margin: 1px 0 3px; font-size: 17px; font-weight: 900; }
+#coach p { margin: 4px 0; font-size: 13px; line-height: 1.38; }
+#coach .task { margin: 7px 0 3px; padding: 5px 9px; border-radius: 10px; border: 2px solid var(--ink); background: #fff3c9; font-weight: 900; font-size: 13px; display: flex; gap: 8px; }
+#coach .task.done { background: #e2f5e6; }
+#coach .cbtns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#coach .cbtns span { flex: 1; }
+body.coaching .ak-toasts { top: calc(var(--coachB, 400px) + 10px) !important; }
+#tpoint { position: fixed; z-index: 12; width: 54px; height: 54px; margin: -27px 0 0 -27px; border: 4px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 3px var(--ink); pointer-events: none; animation: tpulse 1.2s ease-in-out infinite; }
+#tguide { position: fixed; z-index: 12; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--ink); pointer-events: none; box-shadow: 0 2px 0 var(--ink); }
+#tpoint.hide, #tguide.hide { display: none; }
+@keyframes tpulse { 50% { transform: scale(1.25); opacity: .75; } }
+.tut-hl { box-shadow: 0 0 0 4px var(--accent), 0 0 0 7px var(--ink) !important; animation: thl 1.2s ease-in-out infinite; }
+.gcard.tut-hl { transform: translateY(-5px); }
+@keyframes thl { 50% { box-shadow: 0 0 0 7px var(--accent), 0 0 0 10px var(--ink); } }
 @media (max-width: 760px) {
+  #coach { left: 6px; right: 6px; width: auto; max-height: 38vh; padding: 7px 11px 9px; }
+  #coach h2 { font-size: 15px; }
+  #coach p { font-size: 12px; margin: 3px 0; }
+  #coach .task { font-size: 12px; margin: 5px 0 2px; }
+  #coach .cbtns { margin-top: 5px; }
+  body.coaching .ak-toasts { display: none; }
+  body.coaching #hint { display: none; }
+  body.coaching #info { top: auto; bottom: calc(var(--trayH, 200px) + 48px); max-height: 24vh; overflow: hidden; }
   #score { left: 6px; right: 6px; top: 6px; width: auto; padding: 6px 8px; }
   #score h1 { font-size: 17px; }
   #score .clock { margin: 4px 0 3px; }
@@ -140,8 +166,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
   #tray .me { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; gap: 8px; max-width: none; }
   #tray .me .big { font-size: 19px; } #tray .me .big .ic { width: 19px; height: 19px; }
   #tray .acts { grid-column: 2; grid-row: 1; grid-auto-flow: column; }
-  #powers { grid-column: 1 / 3; grid-row: 2; overflow-x: auto; }
-  #hand { grid-column: 1 / 3; grid-row: 3; }
+  /* on a phone the powers and the hand share one row that scrolls sideways */
+  #cards { grid-column: 1 / 3; grid-row: 2; display: flex; gap: 6px; overflow-x: auto; padding: 3px 2px 5px; touch-action: pan-x; scrollbar-width: none; }
+  #powers, #hand { flex: none; overflow: visible; padding: 0; }
+  #powers { padding-right: 6px; border-right: 2.5px dashed #cfc6d8; }
+  #hand .empty { width: 150px; white-space: normal; }
   .gcard, #powers .gcard { flex-basis: 108px; min-height: 104px; }
   #powers .gcard { min-height: 92px; }
   .gcard > b { font-size: 13px; padding-top: 2px; }
@@ -149,7 +178,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
   #powers .gcard p { -webkit-line-clamp: 2; font-size: 9.5px; }
   .gcard .band { font-size: 9px; letter-spacing: .02em; padding: 1px 5px; min-height: 21px; }
   .gcard .band svg { width: 13px; height: 13px; }
-  #hint { grid-row: 4; grid-column: 1 / 3; font-size: 11.5px; }
+  #hint { grid-row: 3; grid-column: 1 / 3; font-size: 11.5px; }
   .ak-toasts { top: auto !important; left: 6px !important; bottom: calc(var(--trayH, 200px) + 48px); width: calc(100vw - 12px) !important; }
   .ak-toasts .toast:nth-last-child(n+3) { display: none; }
   #banner b { font-size: 30px; }
@@ -176,8 +205,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 <div id="banner" aria-live="polite"></div>
 <footer id="tray" class="card" aria-label="Your powers and cards">
   <div class="me" id="me"></div>
-  <div id="powers" role="group" aria-label="Powers"></div>
-  <div id="hand" role="group" aria-label="Cards"></div>
+  <div id="cards"><div id="powers" role="group" aria-label="Powers"></div><div id="hand" role="group" aria-label="Cards"></div></div>
   <div class="acts"><button class="btn go big" id="done">Done</button></div>
   <div id="hint" aria-live="polite"></div>
 </footer>
@@ -202,8 +230,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
     <li>The villages between the four homes start with believers of every god: that is where it is decided.</li>
   </ul>
   <p class="muted">Tap a village or a person to see how they are. Drag to turn the view, pinch or scroll to zoom. Keys: W A S D or the arrows to move, Q and E to turn, R and F to zoom, 1 2 3 for the powers, Esc to put a card back, Enter for Done, Space to pause.</p>
-  <div class="go-row"><button class="btn go big" id="rulesGo">Begin</button></div>
+  <div class="go-row"><button class="btn go big" id="rulesGo">Back to the game</button><button class="btn big" id="rulesTut">Play the tutorial</button></div>
 </div></div>
+<div id="coach" class="card hide" role="dialog" aria-live="polite" aria-label="Tutorial"></div>
 <div class="overlay hide" id="endWrap"><div class="card" id="endBox" style="padding:16px 20px 18px"></div></div>
 <script src="art-kit.js"></script>
 <script src="js/land.js"></script>
@@ -211,6 +240,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 <script src="js/view3d.js"></script>
 <script src="js/style-ink.js"></script>
 <script src="js/view.js"></script>
+<script src="js/tutorial.js"></script>
 <script src="js/game.js"></script>
 <script type="module">
 import * as THREE from 'three';
