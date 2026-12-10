@@ -91,7 +91,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
     const roof = ci < 0 ? '#a08f78' : SIM.GODS[ci].color;
     const b = K.model((g) => {
       K.part(g, K.geo.box(0.72, 0.46, 0.6), '#eadcc0', { p: [0, 0.23, 0] });
-      K.part(g, K.geo.prism ? K.geo.prism(0.84, 0.36, 0.7) : K.geo.cone(0.6, 0.4, 4), roof, { p: [0, 0.6, 0], r: K.geo.prism ? [0, 0, 0] : [0, Math.PI / 4, 0] });
+      K.part(g, K.geo.prism([[-0.46, 0], [0.46, 0], [0, 0.38]], 0.72), roof, { p: [0, 0.45, 0] });
       K.part(g, K.geo.box(0.16, 0.26, 0.04), '#6e4a30', { p: [0, 0.13, 0.31] });
       K.part(g, K.geo.box(0.1, 0.28, 0.1), '#9a8f86', { p: [0.22, 0.72, -0.12] });
     });
@@ -144,6 +144,8 @@ window.HALLOW_VIEW = function (ctx, ink) {
   const AN = { rabbit: K.fleet(rabbit, 320), deer: K.fleet(deer, 160), wolf: K.fleet(wolf, 60) };
   const graves = K.fleet(grave, 200);
   for (const f of [...trees, plots, crops, flames, ...Object.values(AN), graves]) { f.show(0); root.add(f.group); }
+  // small animals skip the edge pass, which would ink them into black specks from afar (their own hull fades in up close)
+  for (const f of Object.values(AN)) fx(f);
   plots.group.traverse((o) => o.layers.set(K.LAYER_FX));
   crops.group.traverse((o) => o.layers.set(K.LAYER_FX));
 
@@ -222,7 +224,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
   const bugM = new THREE.InstancedMesh(new THREE.BoxGeometry(0.07, 0.04, 0.09), new THREE.MeshBasicMaterial({ color: '#2b2a18' }), 600);
   bugM.frustumCulled = false; bugM.count = 0; root.add(bugM);
   // clouds over rain and storms
-  const cloudMat = K.toon({ vertexColors: false, color: '#ffffff', transparent: true, opacity: 0.9 }), stormMat = K.toon({ vertexColors: false, color: '#5c6170', transparent: true, opacity: 0.92 });
+  const cloudMat = K.toon({ vertexColors: false, color: '#ffffff', transparent: true, opacity: 0.62, depthWrite: false }), stormMat = K.toon({ vertexColors: false, color: '#5c6170', transparent: true, opacity: 0.72, depthWrite: false });
   const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
   const clouds = new Map();
   // short-lived meshes: expanding rings, lightning, omens
@@ -404,7 +406,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
     }
     dustM.count = n; dustM.instanceMatrix.needsUpdate = true; if (dustM.instanceColor) dustM.instanceColor.needsUpdate = true;
   }
-  function syncWeather(t) {
+  function syncWeather(t, dt) {
     // clouds follow the rain and storm effects; rain falls under them; locusts swarm
     const seen = new Set();
     let nr = 0, nb = 0;
@@ -413,11 +415,14 @@ window.HALLOW_VIEW = function (ctx, ink) {
         seen.add(ef);
         let cg = clouds.get(ef);
         if (!cg) {
-          cg = new THREE.Group(); const mat = ef.kind === 'storm' ? stormMat : cloudMat;
-          for (let k = 0; k < 14; k++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * ef.r * 0.8, m = new THREE.Mesh(cloudGeo, mat); m.position.set(Math.cos(a) * d, Math.random() * 0.8, Math.sin(a) * d); m.scale.set(1.6 + Math.random() * 1.6, 0.8 + Math.random() * 0.6, 1.6 + Math.random() * 1.6); m.userData.keepGeo = true; cg.add(m); }
+          cg = new THREE.Group(); const mat = (ef.kind === 'storm' ? stormMat : cloudMat).clone(); cg.userData.mat = mat; cg.userData.base = mat.opacity;
+          for (let k = 0; k < 16; k++) { const a = Math.random() * 6.28, d = Math.sqrt(Math.random()) * ef.r * 0.85, m = new THREE.Mesh(cloudGeo, mat); m.position.set(Math.cos(a) * d, Math.random() * 0.6, Math.sin(a) * d); m.scale.set(1 + Math.random() * 0.9, 0.45 + Math.random() * 0.35, 1 + Math.random() * 0.9); m.userData.keepGeo = true; m.layers.set(K.LAYER_FX); m.renderOrder = 12; cg.add(m); }
           cg.position.set(ef.x, heightAt(ef.x, ef.z) + 9, ef.z); root.add(cg); clouds.set(ef, cg);
         }
-        cg.scale.setScalar(Math.min(1, ef.t / 2, (ef.age = (ef.age || 0) + 0.016) * 2 + 0.1));
+        cg.scale.setScalar(Math.min(1, ef.t / 2, (ef.age = (ef.age || 0) + dt) * 1.5 + 0.1));
+        // thin the cloud out when the camera comes down close to it, so it never hides the village
+        const above = S.camera.position.y - cg.position.y, near = Math.hypot(S.camera.position.x - cg.position.x, S.camera.position.z - cg.position.z);
+        cg.userData.mat.opacity = cg.userData.base * Math.max(0.12, Math.min(1, (above - 2) / 10, (near - ef.r * 0.6) / 8 + (above > 12 ? 1 : 0)));
         const y0 = cg.position.y, per = Math.min(220, Math.round(ef.r * 26));
         for (let k = 0; k < per && nr < MAXR; k++) {
           const a = hash(k, 31) * 6.28, d = Math.sqrt(hash(k, 32)) * ef.r * 0.85, x = ef.x + Math.cos(a) * d, z = ef.z + Math.sin(a) * d, gy = heightAt(x, z);
@@ -512,7 +517,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
       if (now - tTrees > 900 && lastTreeVer !== W.groundVer) { tTrees = now; lastTreeVer = W.groundVer; syncTrees(); }
       if (now - tFields > 300) { tFields = now; syncFields(); }
       if (now - tVill > 400) { tVill = now; syncVillages(false); }
-      syncFlames(t); syncAnimals(t, a); syncPeople(t, a); syncMotes(dt); syncWeather(t); syncGraves(dt);
+      syncFlames(t); syncAnimals(t, a); syncPeople(t, a); syncMotes(dt); syncWeather(t, dt); syncGraves(dt);
       for (let k = temps.length - 1; k >= 0; k--) { const tp = temps[k]; tp.t += dt; const kk = tp.t / tp.life; if (kk >= 1) { root.remove(tp.obj); tp.obj.traverse((o) => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); temps.splice(k, 1); continue; } tp.tick(kk, dt); }
       if (preview && preview.person != null) { const p = W.people.find((x) => x.id === preview.person); if (p) ink.cursor(p.x, p.z, 0.7); }
     },

@@ -33,9 +33,9 @@
   const praiseOf = (m) => (m >= 4.5 ? 2 : m >= 3.5 ? 1 : m >= 2.5 ? 0.5 : 0);
   // the three powers every god has, paid in praise
   const POWERS = {
-    bless: { name: 'Bless', cost: 4, target: 'area', r: 4.5, text: 'Life flourishes: crops ripen, forests and fields grow back, fires go out and the sick are cured. People of other gods who are struggling may turn to you.' },
-    curse: { name: 'Curse', cost: 5, target: 'area', r: 3.5, text: 'All life in the circle turns to ash: crops, trees and animals. People there fall sick, and the sick die if nobody cures them.' },
-    speak: { name: 'Speak', cost: 6, target: 'person', text: 'Speak to one person: they become your prophet and preach your faith in their village. Costs more for someone who worships another god.' },
+    bless: { name: 'Bless', cost: 4, target: 'area', r: 4.5, short: 'Crops ripen, the sick are cured, wonder for your people. Unhappy people of other gods may turn to you.', text: 'Life flourishes: crops ripen, forests and fields grow back, fires go out and the sick are cured. People of other gods who are struggling may turn to you.' },
+    curse: { name: 'Curse', cost: 5, target: 'area', r: 3.5, short: 'Crops, trees and animals turn to ash; people fall sick and die unless cured.', text: 'All life in the circle turns to ash: crops, trees and animals. People there fall sick, and the sick die if nobody cures them.' },
+    speak: { name: 'Speak', cost: 6, target: 'person', short: 'One person becomes your prophet and preaches your faith.', text: 'Speak to one person: they become your prophet and preach your faith in their village. Costs more for someone who worships another god.' },
   };
   // the cards. kind: Village, Earth, Sky, Life, Wrath. target: village, area (r), point, line.
   const CARDS = {
@@ -95,11 +95,14 @@
     W.vown = new Int16Array(n).fill(-1); W.vbest = new Float32Array(n); W.wet = new Uint8Array(n); W.site = new Uint8Array(n);
     W.CX = new Float32Array(n); W.CZ = new Float32Array(n);
     for (let i = 0; i < n; i++) { const [x, z] = LAND.toWorld(L, i % N, (i / N) | 0); W.CX[i] = x; W.CZ[i] = z; }
+    // woods: the most forested 30% of the land, leaving open meadow for fields
+    const fq = []; for (let i = 0; i < n; i++) if (!L.sea[i] && L.lake[i] < 0) fq.push(L.forest[i]);
+    fq.sort((a, b) => a - b);
+    const fcut = Math.max(0.2, fq[Math.floor(fq.length * 0.7)] || 0.4);
     for (let i = 0; i < n; i++) {
       if (L.sea[i] || L.lake[i] >= 0) continue;
-      const f = L.forest ? L.forest[i] : 0;
-      if (L.biome[i] === B.FOREST || f > 0.45) { W.forest[i] = 1; W.wood[i] = Math.min(1, 0.5 + f * 0.6); }
-      else if (f > 0.25) { W.forest[i] = 1; W.wood[i] = f; }
+      const f = L.forest[i];
+      if (f > fcut) { W.forest[i] = 1; W.wood[i] = Math.min(1, 0.45 + f * 0.6); }
     }
     W.fields = new Set(); W.burning = new Set(); W.ash = new Set(); W.lines = [];
     W.gods = GODS.slice(0, o.gods || 4).map((g, k) => ({ id: k, name: g.name, color: g.color, way: g.way, cpu: k > 0 || !!o.allCpu, praise: 10, hand: [], uses: {}, done: false, nextT: 3 + k, idle: 0, spent: 0, earned: 0, wishes: 0 }));
@@ -308,10 +311,15 @@
     const c = cell != null ? cell : houseSite(W, v); if (c < 0) return null;
     if (v.houses.length >= LEVELS[v.level].houses) return null;
     W.site[c] = 1; if (W.ground[c] === FIELD) { W.ground[c] = WILD; W.fields.delete(c); }
-    W.wood[c] = 0;
+    clearAround(W, c, 1); clearAround(W, v.cell, 2);
     const h = { cell: c, x: W.CX[c], z: W.CZ[c], rot: (LAND.hash(c, 3) % 628) / 100, people: [] };
     v.houses.push(h); v.ver++; W.groundVer++;
     return h;
+  }
+  // the trees right round a house or a square are cut down when it is built
+  function clearAround(W, c, r) {
+    const N = W.N, x = c % N, y = (c / N) | 0;
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) { const j = (y + dy) * N + x + dx; if (j >= 0 && j < W.n) { W.wood[j] = 0; W.forest[j] = 0; } }
   }
   function removeHouse(W, v, h, why) {
     const i = v.houses.indexOf(h); if (i < 0) return;
@@ -484,6 +492,7 @@
     if (p.house) { const i = p.house.people.indexOf(p); if (i >= 0) p.house.people.splice(i, 1); p.house = null; }
     releaseClaim(W, p);
     ev(W, { type: 'death', x: p.x, z: p.z, god: p.god, name: p.name, why, v: p.v });
+    W.villages[p.v].deaths = (W.villages[p.v].deaths || 0) + 1;
     W.villages[p.v].ver++;
   }
   function releaseClaim(W, p) { if (p.task && p.task.cell >= 0 && W.claim[p.task.cell] === p.id) W.claim[p.task.cell] = -1; }
@@ -800,7 +809,7 @@
       case 'food': return v.food < 2 && ps.filter((p) => p.hunger > 0.7).length >= 3;
       case 'homes': return v.homeless >= 3;
       case 'wolves': return W.animals.some((a) => !a.dead && a.k === 'wolf' && W.vown[cellAt(W, a.x, a.z)] === v.id);
-      case 'fire': { for (const c of W.burning) if (W.vown[c] === v.id && v.cost[c] < 12) return true; return false; }
+      case 'fire': { if (v.festival) return false; for (const c of W.burning) if (W.vown[c] === v.id && v.cost[c] < 12) return true; return false; }
       case 'rain': return W.effects.some((e) => e.kind === 'drought' && dist(e.x, e.z, v.x, v.z) < e.r + 3);
       case 'festival': return W.season === 2 && v.mood >= 3 && v.pop >= 6 && !v.festival && v.feast <= 0;
       case 'temple': return v.pop >= 10 && !Object.keys(v.builds.temple).length;
@@ -812,7 +821,9 @@
     v.wishT -= dt;
     if (v.wish) {
       v.wish.t += dt;
-      const still = v.wish.kind === 'festival' ? !v.wish.met : wishNeed(W, v, ps, v.wish.kind);
+      const k = v.wish.kind, still = k === 'festival' ? !v.wish.met : wishNeed(W, v, ps, k);
+      const real = k === 'heal' ? (v.deaths || 0) === v.wish.deaths : k === 'homes' ? v.houses.length > v.wish.houses : k === 'temple' ? Object.keys(v.builds.temple).length > 0 : true;
+      if (!still && !real) { ev(W, { type: 'faded', v: v.id, kind: k }); v.wish = null; v.wishT = 8; v.ver++; return; }
       if (!still) {
         // granted: whoever helped this village most recently gets the reward, and wins over its unhappy
         let g = -1, bt = W.t - 30;
@@ -829,7 +840,7 @@
     }
     if (v.wishT > 0) return;
     v.wishT = 3;
-    for (const k of WISH_ORDER) if (wishNeed(W, v, ps, k) && (k !== 'festival' || W.rng() < 0.15)) { v.wish = { kind: k, t: 0, text: WISHES[k].text, reward: WISHES[k].reward }; v.ver++; ev(W, { type: 'wish', v: v.id, kind: k }); break; }
+    for (const k of WISH_ORDER) if (wishNeed(W, v, ps, k) && (k !== 'festival' || W.rng() < 0.15)) { v.wish = { kind: k, t: 0, text: WISHES[k].text, reward: WISHES[k].reward, houses: v.houses.length, deaths: v.deaths || 0 }; v.ver++; ev(W, { type: 'wish', v: v.id, kind: k }); break; }
   }
 
   /* ---------- influence: where each god can act ---------- */
@@ -1084,8 +1095,10 @@
         break;
       }
       case 'fire_festival': {
-        const c = fireSpot(W, v); ignite(W, c, 14);
-        v.festival = { x: W.CX[c], z: W.CZ[c], r: 2.4, t: 20 };
+        // a bonfire: the nearest stand of trees goes up together
+        const c = fireSpot(W, v), N = W.N, x0 = c % N, y0 = (c / N) | 0;
+        for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const j = (y0 + dy) * N + x0 + dx; if (j >= 0 && j < W.n && dx * dx + dy * dy <= 5 && (W.wood[j] > 0.1 || W.rng() < 0.4)) ignite(W, j, 14 + W.rng() * 4); }
+        v.festival = { x: W.CX[c], z: W.CZ[c], r: 3.1, t: 20 };
         for (const p of peopleOf(W, v)) { p.wonderT = Math.max(p.wonderT, 70); p.fearT = 0; }
         break;
       }

@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hallow</title>
+<meta name="claude:search" content="Hallow, a real-time god game prototype on a 3D island. You and three computer gods share an island of little stick-figure people who farm fields, cut wood, fetch water, hunt, fish, build houses, have children, fall sick and pray. Happy, fed, housed, safe people full of wonder give more praise; praise is the only resource and pays for every miracle. Powers Bless, Curse and Speak (make a prophet), and cards like Fire Festival, Rift, Rain, Drought, Plague, Volcano and Temple. 60-second seasons where everyone acts at once; most praise after twelve seasons wins.">
+<script type="importmap">{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
+<style>
+/* VOICE: a warm storyteller who keeps it short: says what the little people need and what a power will do.
+   IDEA: a god game where the only resource is praise from your believers; help your own, trouble your rivals'.
+   PICTURE: the inked island up close, full of tiny stick figures at work, roofs in their gods' colours.
+   COLOUR and TYPE: the art kit's paper cards, 3px ink borders and heavy rounded type; one colour per god; gold praise.
+   LAYOUT: the island edge to edge; gods and the season clock top left, a village or person card top right, powers
+   and the hand of cards along the bottom, village names and wishes floating over the villages. */
+html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; font-family: var(--font); color: var(--ink); }
+* { box-sizing: border-box; min-width: 0; }
+#view { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
+#three { position: absolute; inset: 0; }
+#labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ic { width: 15px; height: 15px; vertical-align: -3px; stroke: var(--ink); stroke-width: 1.6; stroke-linejoin: round; flex: none; }
+.ic.pr { fill: var(--accent); } .ic.fo { fill: #f2c14e; } .ic.wa { fill: #4fb0ff; } .ic.ho { fill: #e8a46a; } .ic.sa { fill: #8fd18a; } .ic.wo { fill: #d6a9ff; } .ic.wd { fill: #a87346; } .ic.pe { fill: #fff; }
+.bad { color: var(--bad); } .good { color: var(--good); }
+/* gods and the clock */
+#score { position: fixed; left: 10px; top: 10px; z-index: 6; padding: 8px 10px 9px; width: 290px; }
+#score .head { display: flex; align-items: baseline; gap: 8px; }
+#score h1 { margin: 0; font-size: 21px; font-weight: 900; letter-spacing: -.3px; line-height: 1; }
+#score .season { font-size: 12.5px; font-weight: 850; color: var(--muted); margin-left: auto; white-space: nowrap; }
+#score .clock { display: flex; align-items: center; gap: 7px; margin: 6px 0 5px; font-size: 12px; font-weight: 900; }
+#score .clock .bar { flex: 1; height: 10px; }
+#score .clock .bar i { background: var(--accent); transition: width .25s linear; }
+#score .clock span { width: 82px; text-align: right; color: var(--muted); }
+#score .rows { display: grid; gap: 2px; }
+.prow { display: grid; grid-template-columns: 14px 1fr auto; gap: 0 7px; align-items: center; padding: 2px 6px; border-radius: 9px; border: 2px solid transparent; font-size: 13.5px; font-weight: 850; }
+.prow.me { border-color: var(--ink); background: #fff; }
+.prow .nm small { font-size: 10.5px; color: var(--muted); font-weight: 850; margin-left: 6px; }
+.prow .pts { font-size: 15.5px; font-weight: 900; display: flex; align-items: center; gap: 3px; }
+.prow .res { grid-column: 2 / 4; font-size: 11px; font-weight: 800; color: #3b3446; margin-top: -2px; display: flex; align-items: center; gap: 3px; }
+.prow .res .ic { width: 12px; height: 12px; vertical-align: -2px; }
+/* top right */
+.corner { position: fixed; right: 10px; top: 10px; z-index: 6; display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 52vw; }
+.corner .btn { min-height: 36px; box-shadow: 0 3px 0 var(--ink); }
+#info { position: fixed; right: 10px; top: 58px; z-index: 5; width: 300px; padding: 9px 12px 10px; font-size: 12.5px; font-weight: 750; line-height: 1.4; }
+#info b.t { display: block; font-size: 17px; font-weight: 900; line-height: 1.15; margin-bottom: 3px; }
+#info b.t small { font-size: 12px; }
+#info .dot { width: 11px; height: 11px; margin-right: 3px; }
+#info .faith { display: flex; gap: 10px; align-items: center; margin: 2px 0 4px; font-weight: 900; }
+#info .needs { display: flex; gap: 6px; margin: 5px 0; }
+#info .needs > span { display: inline-flex; flex-direction: column; align-items: center; border: 2px solid var(--ink); border-radius: 9px; padding: 3px 5px 1px; background: #fff; min-width: 40px; }
+#info .needs > span .ic { width: 18px; height: 18px; }
+#info .needs > span small { font-size: 10.5px; font-weight: 900; }
+#info .needs > span.off { background: #ffe1e6; } #info .needs > span.off .ic { fill: #e9e3ee; }
+#info .needs > span.mid { background: #fff3cf; }
+#info .stock { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; margin: 3px 0; }
+#info .stock span { white-space: nowrap; display: inline-flex; align-items: center; gap: 2px; }
+#info .verdict { margin: 6px 0 2px; }
+#info .verdict.bad { background: #ffe1e6; color: var(--ink); }
+#info .chip { font-size: 10.5px; vertical-align: 2px; }
+/* the tray: praise, the three powers, your hand */
+#tray { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 6; width: min(1180px, calc(100vw - 16px)); padding: 7px 9px 7px; display: grid; grid-template-columns: auto auto 1fr auto; gap: 4px 10px; align-items: center; }
+#tray .me { display: grid; gap: 3px; font-size: 12px; font-weight: 850; color: var(--muted); max-width: 120px; }
+#tray .me .big { display: flex; align-items: center; gap: 4px; font-size: 24px; font-weight: 900; color: var(--ink); }
+#tray .me .big .ic { width: 24px; height: 24px; }
+#powers { display: flex; gap: 6px; padding: 3px 0 5px; }
+#hand { display: flex; gap: 7px; overflow-x: auto; padding: 3px 2px 5px; scrollbar-width: thin; touch-action: pan-x; }
+#hand .empty { font-size: 13px; font-weight: 800; color: var(--muted); margin: 0; align-self: center; }
+.gcard { flex: 0 0 136px; min-height: 120px; cursor: pointer; font: inherit; padding: 0; position: relative; transition: transform .12s, box-shadow .12s; user-select: none; -webkit-user-select: none; }
+#powers .gcard { flex-basis: 112px; min-height: 120px; }
+#powers .gcard p { font-size: 10.5px; }
+.gcard:hover { transform: translateY(-3px); }
+.gcard[aria-pressed=true] { transform: translateY(-7px); box-shadow: 0 0 0 4px var(--accent), 0 6px 0 var(--ink); }
+.gcard.off { background: #ece7f0; }
+.gcard.off > b, .gcard.off p { opacity: .55; }
+.gcard .band em { display: inline-flex; gap: 2px; align-items: center; }
+.gcard .band em .ic { width: 13px; height: 13px; vertical-align: -2px; }
+.gcard p { font-size: 11px; margin-bottom: 4px; }
+.gcard .band span:empty { display: none; } .gcard .band em { margin-left: auto; }
+.gcard .why { display: block; margin: -3px 8px 5px; font-size: 11px; font-weight: 900; color: var(--bad); }
+.gcard:focus-visible, .btn:focus-visible { outline: 3px solid #2f7bff; outline-offset: 2px; }
+#tray .acts { display: grid; gap: 6px; }
+#done { min-width: 108px; }
+#done.ready { background: var(--accent); color: var(--ink); box-shadow: 0 3px 0 var(--ink); }
+#hint { grid-column: 1 / 5; font-size: 13px; font-weight: 800; color: #3b3446; padding: 0 2px; min-height: 18px; }
+#hint b { color: var(--ink); }
+/* names, faith bars and wishes over the villages */
+.vl { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 900 12px/1.1 var(--font); color: #fff; text-shadow: 0 0 2px #0e0a16, 0 0 2px #0e0a16, 0 1px 0 #0e0a16; will-change: transform; white-space: nowrap; }
+.vl > b { font-size: 12.5px; }
+.vl.mine > b { color: var(--accent); }
+.vl .fb { display: flex; width: 46px; height: 7px; border: 2px solid #0e0a16; border-radius: 5px; overflow: hidden; background: #fff; box-shadow: 0 1px 0 #0e0a16; }
+.vl .fb i { background: var(--c); }
+.vl > small { font-size: 10px; opacity: .9; }
+.vl .wish { display: flex; align-items: center; gap: 4px; background: #fff; color: var(--ink); text-shadow: none; border: 2.5px solid var(--ink); border-radius: 11px; padding: 1px 6px 1px 4px; font-size: 11.5px; box-shadow: 0 2px 0 var(--ink); position: relative; margin-bottom: 4px; animation: wish 2.4s ease-in-out infinite; }
+.vl .wish::after { content: ''; position: absolute; left: 50%; bottom: -8px; border: 6px solid transparent; border-top-color: var(--ink); transform: translateX(-50%); }
+.vl .wish em { font-style: normal; display: inline-flex; align-items: center; background: var(--accent); border: 2px solid var(--ink); border-radius: 7px; padding: 0 3px; font-size: 11px; }
+.vl .wish em .ic { width: 12px; height: 12px; }
+.vl.far .wish span, .vl.far > small { display: none; }
+.vl.far > b { font-size: 11px; }
+.vl.hl > b { background: var(--accent); color: var(--ink); text-shadow: none; border: 2px solid var(--ink); border-radius: 7px; padding: 0 4px; }
+@keyframes wish { 50% { transform: translateY(-3px); } }
+/* the season banner */
+#banner { position: fixed; left: 50%; top: 22%; transform: translate(-50%, -50%) scale(.9); z-index: 20; text-align: center; pointer-events: none; opacity: 0; color: #fff; text-shadow: 0 0 3px #0e0a16, 0 0 3px #0e0a16, 0 3px 0 #0e0a16; }
+#banner b { display: block; font: 900 40px/1 var(--font); }
+#banner span { font: 900 15px/1.6 var(--font); }
+#banner.show { animation: banner 2.6s ease-out forwards; }
+@keyframes banner { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.85); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
+.ak-toasts { right: auto !important; left: 10px !important; top: calc(var(--topH, 250px) + 10px) !important; width: 290px !important; align-items: stretch !important; }
+.ak-toasts .toast { font-size: 12.5px; padding: 5px 10px; }
+.float.good { background: var(--accent); }
+#loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff8ec; font: 900 20px var(--font); z-index: 90; background: #28598a; }
+/* rules and the end of the game */
+.overlay .card { max-width: 680px; max-height: calc(100vh - 40px); overflow: auto; }
+.overlay .card h2 { margin: 12px 0 4px; font-size: 16px; font-weight: 900; }
+.overlay .card p, .overlay .card li { font-size: 14px; font-weight: 700; line-height: 1.42; margin: 4px 0; }
+.overlay .card ul { padding-left: 20px; margin: 4px 0; }
+.overlay .card .needrow { display: flex; flex-wrap: wrap; gap: 6px 12px; margin: 6px 0; font-size: 13.5px; font-weight: 850; }
+.overlay .card .needrow span { display: inline-flex; gap: 4px; align-items: center; }
+.overlay .card .go-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
+.rank { display: grid; gap: 4px; margin: 10px 0; }
+.rank div { display: grid; grid-template-columns: 26px 16px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 8px; border: 2.5px solid var(--ink); border-radius: 10px; font-weight: 850; background: #fff; }
+.rank div.win { background: var(--accent); }
+.rank span:nth-child(4) { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; }
+.rank small { color: var(--muted); font-weight: 800; }
+@media (max-width: 760px) {
+  #score { left: 6px; right: 6px; top: 6px; width: auto; padding: 6px 8px; }
+  #score h1 { font-size: 17px; }
+  #score .clock { margin: 4px 0 3px; }
+  #score .rows { grid-template-columns: 1fr 1fr; gap: 1px 4px; }
+  .prow { padding: 1px 4px; font-size: 12px; gap: 0 5px; }
+  .prow .pts { font-size: 13.5px; }
+  .prow .res { font-size: 10px; }
+  .prow .nm small { display: none; }
+  .corner { top: auto; bottom: calc(var(--trayH, 200px) + 10px); right: 6px; left: 6px; max-width: none; flex-wrap: nowrap; gap: 4px; }
+  .corner .btn { min-height: 30px; padding: 2px 9px; font-size: 12px; box-shadow: 0 2px 0 var(--ink); }
+  #info { left: 6px; right: 6px; top: calc(var(--topH, 100px) + 8px); width: auto; padding: 6px 10px 7px; font-size: 12px; }
+  #info .more { display: none; }
+  #tray { width: calc(100vw - 12px); bottom: 6px; padding: 5px 6px 6px; grid-template-columns: 1fr auto; gap: 3px 6px; }
+  #tray .me { grid-column: 1; grid-row: 1; display: flex; align-items: baseline; gap: 8px; max-width: none; }
+  #tray .me .big { font-size: 19px; } #tray .me .big .ic { width: 19px; height: 19px; }
+  #tray .acts { grid-column: 2; grid-row: 1; grid-auto-flow: column; }
+  #powers { grid-column: 1 / 3; grid-row: 2; overflow-x: auto; }
+  #hand { grid-column: 1 / 3; grid-row: 3; }
+  .gcard, #powers .gcard { flex-basis: 108px; min-height: 104px; }
+  #powers .gcard { min-height: 92px; }
+  .gcard > b { font-size: 13px; padding-top: 2px; }
+  .gcard p { font-size: 10px; margin-bottom: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  #powers .gcard p { -webkit-line-clamp: 2; font-size: 9.5px; }
+  .gcard .band { font-size: 9px; letter-spacing: .02em; padding: 1px 5px; min-height: 21px; }
+  .gcard .band svg { width: 13px; height: 13px; }
+  #hint { grid-row: 4; grid-column: 1 / 3; font-size: 11.5px; }
+  .ak-toasts { top: auto !important; left: 6px !important; bottom: calc(var(--trayH, 200px) + 48px); width: calc(100vw - 12px) !important; }
+  .ak-toasts .toast:nth-last-child(n+3) { display: none; }
+  #banner b { font-size: 30px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } #banner.show { opacity: 1; } }
+</style>
+</head>
+<body>
+<div id="loading">Raising the island…</div>
+<div id="view"><div id="three"></div><div id="labels"></div></div>
+<section id="score" class="card" aria-label="The gods">
+  <div class="head"><h1>Hallow</h1><span class="season" id="season">Spring</span></div>
+  <div class="clock" title="Time left this season"><div class="bar"><i id="clock" style="width:100%"></i></div><span id="secs">60s</span></div>
+  <div class="rows" id="rows"></div>
+</section>
+<div class="corner">
+  <button class="btn" id="pause" title="Pause or play (Space)">Pause</button>
+  <button class="btn" id="homeBtn" title="Fly back to your home village">Home</button>
+  <button class="btn" id="islandBtn" title="See the whole island">Island</button>
+  <button class="btn" id="rulesBtn" title="How to play">Rules</button>
+  <button class="btn" id="newBtn" title="Start a new game on a new island">New</button>
+</div>
+<aside id="info" class="card hide" aria-live="polite"></aside>
+<div id="banner" aria-live="polite"></div>
+<footer id="tray" class="card" aria-label="Your powers and cards">
+  <div class="me" id="me"></div>
+  <div id="powers" role="group" aria-label="Powers"></div>
+  <div id="hand" role="group" aria-label="Cards"></div>
+  <div class="acts"><button class="btn go big" id="done">Done</button></div>
+  <div id="hint" aria-live="polite"></div>
+</footer>
+<div class="overlay hide" id="rules"><div class="card" style="padding:16px 20px 18px">
+  <h2 style="font-size:24px;margin-top:2px">You are a god. Your people are little.</h2>
+  <p>Four gods share this island: you (gold), Kestrel, Sedge and Marrow. The little people farm, fetch water, cut wood, build, have children and pray. <b>Praise is your only resource:</b> it pays for every miracle, and <b>whoever holds the most praise after 12 seasons wins.</b></p>
+  <h2>Happy people praise more</h2>
+  <p>Each person has five needs. At the end of every season, each believer gives praise by how many were met on average: all five gives 2, four gives 1, three gives a half, fewer gives nothing.</p>
+  <div class="needrow"><span><svg class="ic fo" viewBox="0 0 24 24"><path d="M11.2 23V8h1.6v15ZM12 1.5c1.6 1.4 2.3 3.2 0 5.6-2.3-2.4-1.6-4.2 0-5.6ZM7.5 6.8c2.1.3 3.6 1.6 3.8 4.3-2.4-.2-3.8-1.6-3.8-4.3ZM16.5 6.8c-2.1.3-3.6 1.6-3.8 4.3 2.4-.2 3.8-1.6 3.8-4.3Z"/></svg>Fed</span><span><svg class="ic wa" viewBox="0 0 24 24"><path d="M12 2.5C8 8 5.5 11.4 5.5 14.6a6.5 6.5 0 0 0 13 0C18.5 11.4 16 8 12 2.5Z"/></svg>Water</span><span><svg class="ic ho" viewBox="0 0 24 24"><path d="M12 2.8 21.5 11h-3v9.5h-13V11h-3Z"/></svg>A home (and firewood in winter)</span><span><svg class="ic sa" viewBox="0 0 24 24"><path d="M12 2.5 20 5.5V12c0 5-3.6 8.2-8 9.5C7.6 20.2 4 17 4 12V5.5Z"/></svg>Safe and well</span><span><svg class="ic wo" viewBox="0 0 24 24"><path d="M12 2l1.8 6.2L20 10l-6.2 1.8L12 18l-1.8-6.2L4 10l6.2-1.8Z"/></svg>Wonder: a miracle seen lately, or a temple</span></div>
+  <h2>Everyone acts at once</h2>
+  <ul>
+    <li>A season lasts 60 seconds. Spring and summer grow crops, autumn gives the biggest harvest, winter grows nothing and burns firewood.</li>
+    <li><b>Three powers</b> cost only praise, and cost more each time you use them in a season: <b>Bless</b> (crops ripen, the sick are cured, wonder), <b>Curse</b> (life turns to ash, people fall sick, and the sick die unless cured) and <b>Speak</b> (a person becomes your prophet and preaches your faith).</li>
+    <li><b>Cards</b> do the rest: houses, temples, wells, outposts, festivals, rain, drought, rifts, volcanoes, plagues and more. You draw 3 each season.</li>
+    <li>You can only act <b>where your believers are</b>: in villages where any live, around villages that mostly worship you, near your prophets and round your shrine. The map dims everywhere else.</li>
+    <li>Press <b>Done</b> when you have nothing more to do. When every god is done, the season hurries to its end.</li>
+  </ul>
+  <h2>Winning people over</h2>
+  <ul>
+    <li>Villages make <b>wishes</b> (a bubble over the village). Make one come true and you get its praise, and its unhappy people turn to you.</li>
+    <li>Unhappy people of other gods turn to you when you bless them or a prophet of yours preaches to them. So trouble a rival's village first, then be the one who helps.</li>
+    <li>The villages between the four homes start with believers of every god: that is where it is decided.</li>
+  </ul>
+  <p class="muted">Tap a village or a person to see how they are. Drag to turn the view, pinch or scroll to zoom. Keys: 1 2 3 for the powers, Esc to put a card back, Enter for Done, Space to pause.</p>
+  <div class="go-row"><button class="btn go big" id="rulesGo">Begin</button></div>
+</div></div>
+<div class="overlay hide" id="endWrap"><div class="card" id="endBox" style="padding:16px 20px 18px"></div></div>
+<script src="art-kit.js"></script>
+<script src="js/land.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/style-ink.js"></script>
+<script src="js/view.js"></script>
+<script src="js/game.js"></script>
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+window.HALLOW_APP(THREE, { mergeGeometries, OrbitControls });
+</script>
+</body>
+</html>
