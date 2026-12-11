@@ -228,8 +228,12 @@ window.HALLOW_VIEW = function (ctx, ink) {
   const carries = new THREE.InstancedMesh(new THREE.BoxGeometry(0.17, 0.13, 0.13), carryMat, MAXP); carries.frustumCulled = false; carries.count = 0;
   const haloMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
   const halos = new THREE.InstancedMesh(new THREE.TorusGeometry(0.14, 0.03, 4, 14).rotateX(Math.PI / 2), haloMat, 200); halos.frustumCulled = false; halos.count = 0;
-  for (const m of [heads, carries, halos, sticks]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(m); }
-  halos.layers.set(K.LAYER_FX);
+  // a little red or amber diamond floats over your own believers who are sick or hungry, bigger the further you are
+  const markMat = new THREE.MeshBasicMaterial({ color: '#ffffff', depthTest: false, transparent: true });
+  const marks = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.15, 0).scale(1, 1.5, 1), markMat, 300); marks.frustumCulled = false; marks.count = 0; marks.renderOrder = 30;
+  for (const m of [heads, carries, halos, sticks, marks]) { m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(m); }
+  halos.layers.set(K.LAYER_FX); marks.layers.set(K.LAYER_FX); marks.setColorAt(0, C('#fff'));
+  const MARK_SICK = C('#ff3d55'), MARK_HUNGRY = C('#ffa41c');
   heads.setColorAt(0, C('#fff')); carries.setColorAt(0, C('#fff')); halos.setColorAt(0, C('#fff'));
   const CARRY = { food: C('#f2c94c'), wood: C('#8a5a32'), water: C('#4fb0ff') }, SICK = C('#9bc45a'), hc = new THREE.Color();
   const rootM = new THREE.Matrix4(), segM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpE = new THREE.Euler(0, 0, 0, 'YXZ'), tmpP = new THREE.Vector3(), tmpS = new THREE.Vector3();
@@ -296,6 +300,27 @@ window.HALLOW_VIEW = function (ctx, ink) {
   // clouds over rain and storms
   const cloudMat = K.toon({ vertexColors: false, color: '#ffffff', transparent: true, opacity: 0.62, depthWrite: false }), stormMat = K.toon({ vertexColors: false, color: '#5c6170', transparent: true, opacity: 0.72, depthWrite: false });
   const snowCloudMat = K.toon({ vertexColors: false, color: '#c9d3df', transparent: true, opacity: 0.7, depthWrite: false });
+  const gatherMat = K.toon({ vertexColors: false, color: '#2b2234', transparent: true, opacity: 0.82, depthWrite: false });
+  const gathers = new Map();
+  function syncGathers(t, dt) {
+    const seen = new Set();
+    for (const P of W.pending) {
+      seen.add(P.id);
+      let g = gathers.get(P.id);
+      if (!g) {
+        g = new THREE.Group(); g.userData.mat = gatherMat.clone();
+        const r = Math.max(2.5, Math.min(9, P.r));
+        for (let k = 0; k < 14; k++) { const a = (k / 14) * 6.28 + Math.random() * 0.4, d = (0.35 + Math.random() * 0.6) * r, m = new THREE.Mesh(cloudGeo, g.userData.mat); m.position.set(Math.cos(a) * d, Math.random() * 0.8, Math.sin(a) * d); m.scale.set(1 + Math.random() * 0.8, 0.5 + Math.random() * 0.4, 1 + Math.random() * 0.8); m.userData.keepGeo = true; m.layers.set(K.LAYER_FX); m.renderOrder = 13; g.add(m); }
+        g.userData.r = r; g.position.set(P.x, heightAt(P.x, P.z) + 7, P.z); root.add(g); gathers.set(P.id, g);
+      }
+      const k = Math.min(1, (W.t - P.born) / SIM.GATHER);
+      g.scale.setScalar(0.35 + 0.65 * k); g.rotation.y += dt * (0.4 + k * 1.6);
+      g.position.y = heightAt(P.x, P.z) + 7 - k * 2;
+      if (Math.random() < dt * (3 + k * 10)) { const a = Math.random() * 6.28, d = Math.random() * g.userData.r * 0.8, x = P.x + Math.cos(a) * d, z = P.z + Math.sin(a) * d; puff(x, g.position.y - 0.5, z, '#3a2f44', { life: 1.2, grow: 1.2, rise: -2.5 }); }
+      if (Math.random() < dt * 1.2) ringPulse(P.x, P.z, g.userData.r, SIM.GODS[P.g].color, 1, 0.22);
+    }
+    for (const [id, g] of gathers) if (!seen.has(id)) { g.scale.multiplyScalar(0.86); if (g.scale.x < 0.05) { root.remove(g); gathers.delete(id); } }
+  }
   const cloudGeo = new THREE.IcosahedronGeometry(1, 1);
   const clouds = new Map();
   // short-lived meshes: expanding rings, lightning, omens
@@ -492,17 +517,22 @@ window.HALLOW_VIEW = function (ctx, ink) {
   }
   function syncPeople(t, a) {
     inkPeople();
-    nStick = 0; let n = 0, nc = 0, nh = 0;
+    nStick = 0; let n = 0, nc = 0, nh = 0, nm = 0;
+    const camD = S.camera.position.distanceTo(S.controls.target), ms = Math.min(4, Math.max(1, camD / 28));
     for (const p of W.people) {
       if (p.dead || n >= MAXP) continue;
       const x = p.px + (p.x - p.px) * a, z = p.pz + (p.z - p.pz) * a, y = heightAt(x, z);
       const neck = pose(p, x, y, z, t, n);
       if (p.carry && p.anim !== 'lie') { pv.set(0, neck - 0.14, 0.17); q.identity(); sv.set(1, 1, 1); segM.compose(pv, q, sv); m4.multiplyMatrices(rootM, segM); carries.setMatrixAt(nc, m4); carries.setColorAt(nc, CARRY[p.carry] || WHITE); nc++; }
+      if (p.god === 0 && nm < 300 && (p.sick > 0 || (!p.need[0] && p.hunger > 0.75))) {
+        pv.set(x, y + 1.05 + 0.25 * ms + Math.sin(t * 3 + p.id) * 0.06 * ms, z); q.setFromAxisAngle(up, t * 2 + p.id); sv.setScalar(ms);
+        marks.setMatrixAt(nm, m4.compose(pv, q, sv)); marks.setColorAt(nm, p.sick > 0 ? MARK_SICK : MARK_HUNGRY); nm++;
+      }
       if (p.prophet && nh < 200) { pv.set(0, neck + 0.33 + Math.sin(t * 3 + p.id) * 0.03, 0); q.identity(); sv.set(1, 1, 1); segM.compose(pv, q, sv); m4.multiplyMatrices(rootM, segM); halos.setMatrixAt(nh, m4); halos.setColorAt(nh, GODC[p.god]); nh++; }
       n++;
     }
-    heads.count = n; sticks.count = nStick; carries.count = nc; halos.count = nh;
-    for (const m of [heads, sticks, carries, halos]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+    heads.count = n; sticks.count = nStick; carries.count = nc; halos.count = nh; marks.count = nm;
+    for (const m of [heads, sticks, carries, halos, marks]) { m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   }
   function syncMotes(dt) {
     let n = 0;
@@ -635,6 +665,8 @@ window.HALLOW_VIEW = function (ctx, ink) {
         }
         case 'payout': for (const pay of ev.list) { const v = W.villages[pay.v]; if (!v) continue; for (let k = 0; k < Math.min(16, pay.amount); k++) mote(v.x + (Math.random() - 0.5) * 3, heightAt(v.x, v.z) + 0.8, v.z + (Math.random() - 0.5) * 3, GODC[pay.g], { life: 2.8 + Math.random(), rise: 9, s: 1.3 }); } break;
         case 'rainbow': rainbow(ev.x, ev.z, ev.r); break;
+        case 'broken': { const y = heightAt(ev.x, ev.z) + 5; for (let k = 0; k < 30; k++) { const a = Math.random() * 6.28; mote(ev.x, y, ev.z, k % 3 ? '#fff3b0' : SIM.GODS[ev.by].color, { life: 1.6, rise: 2, vx: Math.cos(a) * 3, vz: Math.sin(a) * 3, s: 1.1 }); } ringPulse(ev.x, ev.z, 5, '#fff3b0', 1.2); break; }
+        case 'fizzle': for (let k = 0; k < 10; k++) puff(ev.x + (Math.random() - 0.5) * 3, heightAt(ev.x, ev.z) + 4, ev.z + (Math.random() - 0.5) * 3, '#8a8296', { life: 1.4, grow: 1.6, rise: 0.8 }); break;
         case 'star': starFall(ev.x, ev.z); break;
         case 'wave': { shake = Math.max(shake, 0.25); for (const c of ev.cells) if (Math.random() < 0.35) { const x = W.CX[c], z = W.CZ[c]; puff(x, heightAt(x, z) + 0.2, z, '#e8f4ff', { life: 1.4 + Math.random(), grow: 1.8, rise: 0.6 }); } break; }
         case 'lanterns': for (let k = 0; k < 40; k++) { const a = Math.random() * 6.28, d = Math.random() * 4; mote(ev.x + Math.cos(a) * d, heightAt(ev.x, ev.z) + 0.6, ev.z + Math.sin(a) * d, k % 4 ? '#ffb347' : '#ffe08a', { life: 5 + Math.random() * 3, rise: 9 + Math.random() * 5, s: 1.2, vx: 0.3, vz: 0.1 }); } break;
@@ -656,6 +688,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
       vGroups.clear(); motes.length = 0; dust.length = 0; graveList.length = 0;
       for (const t of temps) root.remove(t.obj); temps.length = 0;
       for (const [, cg] of clouds) root.remove(cg); clouds.clear();
+      for (const [, g] of gathers) root.remove(g); gathers.clear();
       ink.overlay({ tint });
       ink.build(W.L, true);
       lastTerrain = W.terrainVer; lastLines = W.lineVer;
@@ -683,7 +716,7 @@ window.HALLOW_VIEW = function (ctx, ink) {
       // the fields' ground follows the crop as it grows
       if (now - tGround > 2500 && W.fields.size) { tGround = now; ink.recolour(); }
       if (now - tVill > 400) { tVill = now; syncVillages(false); }
-      syncFlames(t); syncAnimals(t, a); syncPeople(t, a); syncMotes(dt); syncWeather(t, dt); syncGraves(dt);
+      syncFlames(t); syncAnimals(t, a); syncPeople(t, a); syncMotes(dt); syncWeather(t, dt); syncGathers(t, dt); syncGraves(dt);
       for (let k = temps.length - 1; k >= 0; k--) { const tp = temps[k]; tp.t += dt; const kk = tp.t / tp.life; if (kk >= 1) { root.remove(tp.obj); tp.obj.traverse((o) => { if (o.geometry && !o.userData.keepGeo) o.geometry.dispose(); }); temps.splice(k, 1); continue; } tp.tick(kk, dt); }
       if (preview && preview.person != null) { const p = W.people.find((x) => x.id === preview.person); if (p) ink.cursor(p.x, p.z, 0.7); }
     },

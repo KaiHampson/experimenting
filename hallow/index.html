@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hallow</title>
-<meta name="claude:search" content="Hallow, a real-time god game prototype on a 3D island. Little stick-figure people farm spreading wheat fields, fish, build, fall sick, dance and pray; happy people give more praise, the only resource. You and three computer gods act at once in 60-second seasons with Bless, Curse, Speak and 61 cards like Fire Festival, Rift, Road and Volcano. A tutorial starts the first game. Most praise after twelve seasons wins.">
+<meta name="claude:search" content="Hallow, a real-time god game prototype on a 3D island. Little stick-figure people farm spreading wheat fields, build, fall sick and pray; happy people give more praise, the only resource. You and three computer gods act in 60-second seasons with Bless, Curse, Speak and 61 cards. The clock waits for you: seasons open stopped with a report, alerts stop it, a prayer list ranks needs, and rival curses gather as dark clouds you can break.">
 <script type="importmap">{ "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
   "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }</script>
@@ -13,8 +13,9 @@
    IDEA: a god game where the only resource is praise from your believers; help your own, trouble your rivals'.
    PICTURE: the inked island up close, full of tiny stick figures at work, roofs in their gods' colours.
    COLOUR and TYPE: the art kit's paper cards, 3px ink borders and heavy rounded type; one colour per god; gold praise.
-   LAYOUT: the island edge to edge; gods and the season clock top left, a village or person card top right, powers
-   and the hand of cards along the bottom, village names and wishes floating over the villages. */
+   LAYOUT: the island edge to edge; gods and the season clock top left with the prayer list under them, the stop card
+   (season report or alerts) top middle, a village or person card top right, messages bottom right, powers and the
+   hand of cards along the bottom, village names, moods and wishes floating over the villages. */
 html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; font-family: var(--font); color: var(--ink); }
 * { box-sizing: border-box; min-width: 0; }
 #view { position: fixed; inset: 0; touch-action: none; user-select: none; -webkit-user-select: none; }
@@ -34,6 +35,43 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #score .clock .bar i { background: var(--accent); transition: width .25s linear; }
 #score .clock span { width: 82px; text-align: right; color: var(--muted); }
 #score .rows { display: grid; gap: 2px; }
+#score .speed { display: flex; gap: 4px; margin: 0 0 6px; }
+#score .speed .btn { min-height: 28px; padding: 2px 8px; font-size: 12px; box-shadow: 0 2px 0 var(--ink); display: inline-flex; align-items: center; gap: 3px; }
+#score .speed .btn .ic { width: 12px; height: 12px; }
+#score .speed #pause { min-width: 74px; justify-content: center; }
+#score .speed .sp.on, #stopsBtn.on { background: var(--ink); color: #fff; }
+#score .speed #pause.go { background: var(--accent); }
+#stopsBtn { margin-left: auto; }
+/* the prayer list, down the left */
+#prayers { position: fixed; left: 10px; top: calc(var(--topH, 280px) + 8px); width: 290px; z-index: 5; padding: 7px 8px 8px; max-height: calc(100vh - var(--topH, 280px) - var(--trayH, 220px) - 30px); overflow: hidden; }
+#prayers h2 { margin: 0 2px 5px; font-size: 15px; font-weight: 900; display: flex; align-items: baseline; gap: 6px; }
+#prayers h2 small { font-size: 10.5px; color: var(--muted); font-weight: 850; }
+#plist { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+#plist li { display: flex; gap: 7px; align-items: flex-start; padding: 4px 7px; border: 2px solid var(--ink); border-radius: 9px; background: #fff; cursor: pointer; font-size: 12px; line-height: 1.25; }
+#plist li:hover, #plist li:focus-visible { transform: translateX(2px); outline: none; box-shadow: 0 2px 0 var(--ink); }
+#plist li .ic { width: 17px; height: 17px; margin-top: 1px; }
+#plist li b { display: block; font-weight: 900; }
+#plist li small { display: block; color: #4a4256; font-weight: 800; font-size: 11px; }
+#plist li.bad { background: #ffe1e6; } #plist li.wish { background: #fff3c9; } #plist li.good { background: #e2f5e6; }
+#plist li.calm { cursor: default; border-style: dashed; background: transparent; } #plist li.calm:hover { transform: none; box-shadow: none; }
+/* the stop card: the season's report, or what stopped the clock */
+#stop { position: fixed; left: 50%; top: 10px; transform: translateX(-50%); z-index: 9; width: min(470px, calc(100vw - 680px)); min-width: 340px; padding: 9px 13px 10px; max-height: calc(100vh - var(--trayH, 220px) - 30px); overflow-y: auto; animation: stopIn .2s ease-out; }
+@keyframes stopIn { from { transform: translate(-50%, -8px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+#stop .sk { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+#stop h2 { margin: 1px 0 3px; font-size: 19px; font-weight: 900; }
+#stop .sub { margin: 2px 0 6px; font-size: 13px; font-weight: 750; line-height: 1.35; }
+#stop ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+#stop li { display: flex; gap: 8px; align-items: center; padding: 4px 8px; border: 2px solid var(--ink); border-radius: 9px; background: #fff; font-size: 12.5px; font-weight: 750; line-height: 1.3; }
+#stop li > span { flex: 1; }
+#stop li small { display: block; font-size: 11.5px; color: #4a4256; font-weight: 800; margin-top: 1px; }
+#stop li .x { font-size: 11px; color: var(--muted); }
+#stop li.bad { background: #ffe1e6; } #stop li.good { background: #e2f5e6; } #stop li.wish { background: #fff3c9; } #stop li.muted { border-style: dashed; color: var(--muted); }
+#stop li .btn { flex: none; min-height: 26px; padding: 1px 8px; font-size: 11.5px; box-shadow: 0 2px 0 var(--ink); }
+#stop .sbtns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
+#stop .sbtns span { flex: 1; font-size: 11.5px; font-weight: 800; }
+#stop .sbtns .btn { display: inline-flex; gap: 5px; align-items: center; }
+#stop kbd { font: 900 10px var(--font); border: 1.5px solid currentColor; border-radius: 4px; padding: 0 3px; opacity: .8; }
+#stop .sbtns .btn .ic path, #score .speed .btn .ic path { fill: currentColor !important; }
 .prow { display: grid; grid-template-columns: 14px 1fr auto; gap: 0 7px; align-items: center; padding: 2px 6px; border-radius: 9px; border: 2px solid transparent; font-size: 13.5px; font-weight: 850; }
 .prow.me { border-color: var(--ink); background: #fff; }
 .prow .nm small { font-size: 10.5px; color: var(--muted); font-weight: 850; margin-left: 6px; }
@@ -88,7 +126,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #hint b { color: var(--ink); }
 /* names, faith bars and wishes over the villages */
 .vl { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; font: 900 12px/1.1 var(--font); color: #fff; text-shadow: 0 0 2px #0e0a16, 0 0 2px #0e0a16, 0 1px 0 #0e0a16; will-change: transform; white-space: nowrap; }
-.vl > b { font-size: 12.5px; pointer-events: auto; cursor: pointer; padding: 1px 3px; }
+.vl > b { font-size: 12.5px; pointer-events: auto; cursor: pointer; padding: 1px 3px; display: inline-flex; align-items: center; gap: 3px; }
+.vl .face { width: 15px; height: 15px; stroke: #0e0a16; stroke-width: 2; stroke-linecap: round; filter: drop-shadow(0 1px 0 #0e0a16); flex: none; }
+.vl .lack { display: inline-flex; background: #ff6b6b; border: 2px solid #0e0a16; border-radius: 6px; padding: 0 1px; }
+.vl .lack .ic { width: 12px; height: 12px; vertical-align: 0; }
+.vl.far .lack { display: none; }
+.gl { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; font: 900 12px/1 var(--font); color: #fff; background: #2b2234; border: 2.5px solid var(--c); border-radius: 9px; padding: 3px 7px; box-shadow: 0 2px 0 #0e0a16; white-space: nowrap; will-change: transform; }
+.gl .dot { width: 9px; height: 9px; background: var(--c); }
+.gl b { color: #ffd0d6; }
 .vl.mine > b { color: var(--accent); }
 .vl .fb { display: flex; width: 46px; height: 7px; border: 2px solid #0e0a16; border-radius: 5px; overflow: hidden; background: #fff; box-shadow: 0 1px 0 #0e0a16; }
 .vl .fb i { background: var(--c); }
@@ -107,7 +152,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #banner span { font: 900 15px/1.6 var(--font); }
 #banner.show { animation: banner 2.6s ease-out forwards; }
 @keyframes banner { 0% { opacity: 0; transform: translate(-50%, -50%) scale(.85); } 12% { opacity: 1; transform: translate(-50%, -50%) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -60%) scale(1); } }
-.ak-toasts { right: auto !important; left: 10px !important; top: calc(var(--topH, 250px) + 10px) !important; width: 290px !important; align-items: stretch !important; }
+.ak-toasts { left: auto !important; right: 10px !important; top: auto !important; bottom: calc(var(--trayH, 220px) + 16px); width: 300px !important; align-items: stretch !important; }
 .ak-toasts .toast { font-size: 12.5px; padding: 5px 10px; }
 .float.good { background: var(--accent); }
 #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #fff8ec; font: 900 20px var(--font); z-index: 90; background: #28598a; }
@@ -125,7 +170,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 .rank span:nth-child(4) { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; }
 .rank small { color: var(--muted); font-weight: 800; }
 /* the tutorial: the coach card, the ring it draws round what it means, and the dot that shows where to tap */
-#coach { position: fixed; z-index: 11; left: 10px; top: 260px; width: 330px; padding: 9px 13px 11px; max-height: calc(100vh - 420px); min-height: 0; overflow-y: auto; font-weight: 700; }
+#coach { position: fixed; z-index: 11; left: 50%; transform: translateX(-50%); top: 10px; width: 400px; padding: 9px 13px 11px; max-height: calc(100vh - 300px); min-height: 0; overflow-y: auto; font-weight: 700; }
 #coach .cstep { font-size: 10.5px; font-weight: 900; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 #coach h2 { margin: 1px 0 3px; font-size: 17px; font-weight: 900; }
 #coach p { margin: 4px 0; font-size: 13px; line-height: 1.38; }
@@ -133,7 +178,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #28598a; fon
 #coach .task.done { background: #e2f5e6; }
 #coach .cbtns { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
 #coach .cbtns span { flex: 1; }
-body.coaching .ak-toasts { top: calc(var(--coachB, 400px) + 10px) !important; }
 #tpoint { position: fixed; z-index: 12; width: 54px; height: 54px; margin: -27px 0 0 -27px; border: 4px solid var(--accent); border-radius: 50%; box-shadow: 0 0 0 3px var(--ink), inset 0 0 0 3px var(--ink); pointer-events: none; animation: tpulse 1.2s ease-in-out infinite; }
 #tguide { position: fixed; z-index: 12; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--accent); border: 3px solid var(--ink); pointer-events: none; box-shadow: 0 2px 0 var(--ink); }
 #tpoint.hide, #tguide.hide { display: none; }
@@ -192,10 +236,19 @@ body.coaching .ak-toasts { top: calc(var(--coachB, 400px) + 10px) !important; }
 <section id="score" class="card" aria-label="The gods">
   <div class="head"><h1>Hallow</h1><span class="season" id="season">Spring</span></div>
   <div class="clock" title="Time left this season"><div class="bar"><i id="clock" style="width:100%"></i></div><span id="secs">60s</span></div>
+  <div class="speed" id="speed" role="group" aria-label="The clock">
+    <button class="btn small" id="pause" title="Stop or start the clock (Space). You can act while it is stopped.">Pause</button>
+    <button class="btn small sp" data-spd="0.5" title="Half speed (-)">½×</button><button class="btn small sp" data-spd="1" title="Normal speed">1×</button><button class="btn small sp" data-spd="2" title="Double speed (+)">2×</button>
+    <button class="btn small" id="stopsBtn" title="Stop the clock when something needs you, and at the start of each season">Auto-stop</button>
+  </div>
   <div class="rows" id="rows"></div>
 </section>
+<section id="prayers" class="card" aria-label="Prayers: what your people need most">
+  <h2>Prayers <small>most urgent first · click to fly there</small></h2>
+  <ol id="plist"></ol>
+</section>
+<div id="stop" class="card hide" role="dialog" aria-live="assertive" aria-label="The clock has stopped"></div>
 <div class="corner">
-  <button class="btn" id="pause" title="Pause or play (Space)">Pause</button>
   <button class="btn" id="homeBtn" title="Fly back to your home village">Home</button>
   <button class="btn" id="islandBtn" title="See the whole island">Island</button>
   <button class="btn" id="rulesBtn" title="How to play">Rules</button>
@@ -222,14 +275,18 @@ body.coaching .ak-toasts { top: calc(var(--coachB, 400px) + 10px) !important; }
     <li><b>Cards</b> do the rest: houses, temples, wells, outposts, festivals, rain, drought, rifts, volcanoes, plagues and more. You draw 3 each season.</li>
     <li>You can only act <b>where your believers are</b>: in villages where any live, around villages that mostly worship you, near your prophets and round your shrine. The map dims everywhere else.</li>
     <li>Press <b>Done</b> when you have nothing more to do. When every god is done, the season hurries to its end.</li>
+    <li><b>The clock waits for you.</b> Each season opens stopped, with a report on the last one. It also stops by itself when a rival's harm gathers over your people, a village of yours makes a wish, your people fall sick or run out of food, or nature strikes near you. You can act while it is stopped. Space plays and pauses; ½× 1× 2× set the pace; Auto-stop turns the stops off.</li>
+    <li>The <b>prayer list</b> down the left keeps what your people need most in order: harm on its way, the sick and how long they have, the hungry, wishes, thirst, homes, and unhappy people of other gods you could win. Click one to fly there.</li>
+    <li>Each village's name shows a face for its mood (green, yellow, red) and, in red, the need most of its people lack. A red diamond floats over your sick believers, an amber one over the hungry.</li>
   </ul>
   <h2>Winning people over</h2>
   <ul>
     <li>Villages make <b>wishes</b> (a bubble over the village). Make one come true and you get its praise, and its unhappy people turn to you.</li>
     <li>Unhappy people of other gods turn to you when you bless them or a prophet of yours preaches to them. So trouble a rival's village first, then be the one who helps.</li>
+    <li>Rivals act two or three times a season. Harm aimed at another god's people (curses, plagues, wolves, quakes and the like) <b>gathers as a dark cloud for 6 seconds</b> before it falls, with a countdown over it. A <b>Bless</b> on the spot breaks it. Yours gather too, and rivals may break them.</li>
     <li>The villages between the four homes start with believers of every god: that is where it is decided.</li>
   </ul>
-  <p class="muted">Tap a village or a person to see how they are. Drag to turn the view, pinch or scroll to zoom. Keys: W A S D or the arrows to move, Q and E to turn, R and F to zoom, 1 2 3 for the powers, Esc to put a card back, Enter for Done, Space to pause.</p>
+  <p class="muted">Tap a village or a person to see how they are. Drag to turn the view, pinch or scroll to zoom. Keys: W A S D or the arrows to move, Q and E to turn, R and F to zoom, 1 2 3 for the powers, Esc to put a card back, Enter for Done, Space to stop or start the clock, - and + for the pace.</p>
   <div class="go-row"><button class="btn go big" id="rulesGo">Back to the game</button><button class="btn big" id="rulesTut">Play the tutorial</button></div>
 </div></div>
 <div id="coach" class="card hide" role="dialog" aria-live="polite" aria-label="Tutorial"></div>

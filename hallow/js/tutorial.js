@@ -1,9 +1,9 @@
 /* tutorial.js: Hallow's first game. It starts by itself the first time you play (and again from the Rules).
    A coach card teaches one thing at a time, a pulsing ring points at what it means (a person, a village, a card or a
    button) and a moving dot shows where to tap next. While the lessons run the island lives on, but the season clock,
-   nature and the computer gods wait (W.hold), so nothing is missed. The last lesson starts the clock. After that it
-   stays on and explains a few things the first time they happen: a wish, a rival's wrath, sickness and hunger.
-   It only reads the game and uses the same calls the page does (window.HALLOW). */
+   nature and the computer gods wait (W.hold), so nothing is missed. The last lessons start the clock; after them the
+   page's own stops (the season reports and alerts) take over. It only reads the game and uses the same calls the
+   page does (window.HALLOW). */
 (function () {
   'use strict';
   const $ = (s) => document.querySelector(s);
@@ -72,34 +72,29 @@
         onEnter: () => {
           // a dry spell comes, so the village has something to wish for
           const v = homeV(); if (!v) return;
-          A.W.effects.push({ kind: 'drought', x: v.x + 4, z: v.z + 3, r: 10, t: 240 }); A.W.ver++; v.wish = null; v.wishT = 0.5; v.ver++;
+          A.W.effects.push({ kind: 'drought', x: v.x + 4, z: v.z + 3, r: 10, t: 240 }); A.W.ver++;
+          const w = SIM().WISHES.rain; v.wish = { kind: 'rain', t: 0, text: w.text, reward: w.reward, houses: v.houses.length, deaths: v.deaths || 0 }; v.ver++;
           A.toast('A dry spell settles over ' + v.name + '.', 'bad', 4500);
         },
         body: () => { const v = homeV(), w = v && v.wish; return `<p>Villages pray for what they lack: rain, a well, healing, new homes, a temple. The wish floats over the village with the praise it pays.</p><p>${w ? `${esc(v.name)} wishes for <b>${esc(w.text.toLowerCase())}</b>. ` : 'A dry spell is coming, and your village will soon wish for rain. '}Whoever makes a wish come true earns its praise, and the village's unhappy people turn to them, even another god's.</p>`; },
         task: () => 'Play Rain over your village to end the drought.',
         check: () => T.granted || !has('rain') },
+      { id: 'prayers', title: 'Prayers', anchor: '#prayers',
+        body: () => '<p>Down the left, your people\'s <b>prayers</b>: what they need most, the most urgent first. Harm on its way, the sick and how long they have, the hungry, wishes, thirst and cold, and unhappy people of other gods you could win over.</p><p>Click a prayer to fly there. Over each village, a face shows its mood, and a red badge the need most of its people lack. A red diamond floats over your sick believers, an amber one over the hungry.</p>' },
       { id: 'rivals', title: 'The other gods', anchor: '#score',
-        body: () => `<p>Top left are the four gods: you, and ${SIM().GODS.slice(1).map((g) => `<b>${esc(g.name)}</b>`).join(', ')}, played by the computer. They act at the same moment you do.</p><p>Use <b>Curse</b> and <b>Speak</b> on their villages. Curse turns life to ash and makes people sick, and the sick die unless someone blesses them. Speak turns one person into your prophet, who preaches to their neighbours. Unhappy people change gods easily: trouble a rival's village, then be the one who helps.</p><p>Careful: a curse hits everyone in its circle, your own people too.</p>` },
-      { id: 'season', title: 'The season clock', anchor: '#done',
+        body: () => `<p>Top left are the four gods: you, and ${SIM().GODS.slice(1).map((g) => `<b>${esc(g.name)}</b>`).join(', ')}, played by the computer. Each acts two or three times a season.</p><p>When a rival turns on your people, the harm <b>gathers as a dark cloud</b> for ${SIM().GATHER} seconds, with a countdown over it. <b>Bless</b> the spot before it falls to break it.</p><p>You can use <b>Curse</b> and <b>Speak</b> on their villages too. Unhappy people change gods easily: trouble a rival's village, then be the one who helps. A curse hits everyone in its circle, your own people too.</p>` },
+      { id: 'season', title: 'The season clock', anchor: '#speed',
         onEnter: () => { A.W.hold = false; },
-        body: () => `<p>Now the clock runs. A season lasts ${SIM().PHASE} seconds and everyone acts at once. When it ends, every village pays its gods praise for how happy their believers were.</p><p>Press <b>Done</b> when you have nothing more to do. When every god is done, the season hurries to its end.</p>`,
+        body: () => `<p>Now the clock runs. A season lasts ${SIM().PHASE} seconds and everyone acts at once. When it ends, every village pays its gods praise for how happy their believers were.</p><p><b>The clock waits for you.</b> Each season opens stopped with a report, and it stops by itself when something needs you. You can act while it is stopped. <b>Space</b> plays and pauses, and ½× 1× 2× set the pace.</p><p>Press <b>Done</b> when you have nothing more to do: when every god is done, the season hurries to its end.</p>`,
         task: () => 'Press Done and watch the season end.',
         check: () => A.W.phase > 0 },
       { id: 'payout', title: 'Praise', anchor: '#me',
         body: () => { const p = T.paid; return `<p>${p != null ? `Your villages paid you <b>${p} praise</b> this season.` : 'Your villages paid you their praise.'} You drew ${SIM().DRAW} new cards, and the powers are back to their first price.</p><p>Keep your people fed, watered, housed, safe and full of wonder, and they'll pay more every season.</p>`; } },
       { id: 'done', title: 'That\'s the basics', next: 'Play on', anchor: '#rulesBtn',
-        body: () => `<p>${SIM().PHASES} seasons, and the most praise at the end wins. Grant wishes, help your own people, and trouble your rivals'.</p><p>I'll point things out the first time they happen. The <b>Rules</b> button has everything, and can replay this tutorial.</p>` },
+        body: () => `<p>${SIM().PHASES} seasons, and the most praise at the end wins. Grant wishes, help your own people, and trouble your rivals'.</p><p>From now on the clock stops whenever something needs you. The <b>Rules</b> button has everything, and can replay this tutorial.</p>` },
     ];
   }
   const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-
-  // the first time each of these happens after the lessons, a short tip
-  const TIPS = {
-    wish: (v) => ({ title: 'A village is wishing', point: { x: v.x, z: v.z, lift: 1.2 }, body: `<p>${esc(v.name)} wishes for <b>${esc(v.wish ? v.wish.text.toLowerCase() : 'help')}</b>. Grant it before another god does: you earn the praise on its bubble, and its unhappy people turn to you.</p><p>Tap the village to see what it lacks.</p>` }),
-    wrath: (v, who) => ({ title: 'A rival strikes', point: { x: v.x, z: v.z, lift: 1.2 }, body: `<p>${esc(who)} has turned on ${esc(v.name)}. Rivals will curse your fields and send plagues to make your people unhappy, then try to win them over.</p><p><b>Bless</b> cures the sick and regrows the land, and cards like Palisade and Healer's Hut protect a village.</p>` }),
-    sick: (p) => ({ title: 'Sickness', point: { x: p.x, z: p.z, lift: 0.8 }, body: `<p>${esc(p.name)} is sick, and the sick die after about a minute unless someone helps. <b>Bless</b> cures everyone in its circle.</p>` }),
-    hunger: (v) => ({ title: 'Hunger', point: { x: v.x, z: v.z, lift: 1.2 }, body: `<p>${esc(v.name)} has run out of food, and hungry people stop praying. <b>Bless</b> ripens its fields at once, <b>Rain</b> makes crops grow faster, and a Granary or Dock keeps food coming.</p>` }),
-  };
 
   function enter(i) {
     if (!T) return;
@@ -112,7 +107,7 @@
   }
   function finish(skipped) {
     if (!T) return;
-    T.finished = true; T.tip = null; T.finishedAt = performance.now();
+    T.finished = true; T.finishedAt = performance.now();
     if (A.W) A.W.hold = false;
     A.store.set('tut', 1);
     hide();
@@ -131,10 +126,7 @@
     const el = $('#coach');
     if (covered()) { if (lastHTML) hide(); return; }
     let html;
-    if (T.tip) {
-      html = `<div class="cstep">Tip</div><h2>${T.tip.title}</h2>${T.tip.body}<div class="cbtns">${T.tip.point ? '<button class="btn small" data-tq="show">Show me</button>' : ''}<span></span><button class="btn small go" data-tq="gotit">Got it</button></div>`;
-      T.point = T.tip.point || null; T.guide = null; T.anchor = null;
-    } else {
+    {
       if (T.finished) { if (lastHTML) hide(); return; }
       const st = T.list[T.i], task = st.task ? st.task() : null, done = T.doneAt > 0;
       html = `<div class="cstep">Tutorial · ${T.i + 1} of ${T.list.length}</div><h2>${st.title}</h2>${st.body()}${done && st.after ? st.after : ''}
@@ -145,13 +137,11 @@
     if (html !== lastHTML) { lastHTML = html; el.innerHTML = html; el.classList.remove('hide'); if (!document.body.classList.contains('coaching')) { document.body.classList.add('coaching'); A.layout(); } }
     place(); highlight();
   }
-  // under the score card on wide screens; just above the buttons over the tray on phones
+  // at the top in the middle, clear of the score card, the prayers and the village card
   function place() {
-    const el = $('#coach'), root = document.documentElement.style;
-    // on a phone it covers the score card at the top, unless that is what it is talking about
-    if (phone()) { const low = T && !T.tip && T.anchor === '#score'; el.style.maxHeight = ''; if (low) { el.style.top = 'auto'; el.style.bottom = innerHeight - $('.corner').getBoundingClientRect().top + 6 + 'px'; } else { el.style.bottom = 'auto'; el.style.top = '6px'; } }
-    else { const top = $('#score').getBoundingClientRect().bottom + 10; el.style.bottom = ''; el.style.top = top + 'px'; el.style.maxHeight = Math.max(160, $('#tray').getBoundingClientRect().top - top - 12) + 'px'; }
-    root.setProperty('--coachB', el.getBoundingClientRect().bottom + 'px');
+    const el = $('#coach');
+    el.style.top = '10px'; el.style.bottom = '';
+    el.style.maxHeight = Math.max(160, $('#tray').getBoundingClientRect().top - 24) + 'px';
   }
   function highlight() {
     for (const h of document.querySelectorAll('.tut-hl')) if (!T.anchor || !h.matches(T.anchor)) h.classList.remove('tut-hl');
@@ -179,7 +169,7 @@
     requestAnimationFrame(frame);
     if (!T || !A.W) { ring.classList.add('hide'); dot.classList.add('hide'); return; }
     if (now - lastTick > 200) { lastTick = now; tick(); }
-    const busy = (T.finished && !T.tip) || covered() || A.drawing;
+    const busy = T.finished || covered() || A.drawing;
     const sel = A.sel;
     // once the card is picked, the guide points at where to use it
     let g = busy || !T.guide ? null : T.guide;
@@ -195,53 +185,37 @@
   }
   function tick() {
     if (!T) return;
-    if (!T.finished && !T.tip && T.i >= 0) {
+    if (!T.finished && T.i >= 0) {
       const st = T.list[T.i];
       if (st.check && !T.doneAt && st.check()) T.doneAt = performance.now();
       if (T.doneAt && !T.pre && performance.now() - T.doneAt > (st.after ? 2600 : 1200)) { enter(T.i + 1); return; }
     }
-    // after the lessons: sickness and hunger among your own people get a tip the first time
-    if (T.finished && !T.tip && A.W && !A.W.over && performance.now() - T.finishedAt > 12000) {
-      const W = A.W;
-      if (!T.tips.has('sick')) { const p = W.people.find((q) => !q.dead && q.god === ME && q.sick > 0); if (p) tip('sick', p); }
-      if (!T.tip && !T.tips.has('hunger')) { const v = W.villages.find((x) => x.alive && SIM().majority(W, x) === ME && x.food < 0.5 && x.pop >= 3); if (v) tip('hunger', v); }
-    }
     draw();
   }
-  function tip(key, ...a) { T.tips.add(key); T.tip = TIPS[key](...a); lastHTML = ''; draw(); }
 
   $('#coach').addEventListener('click', (e) => {
     const b = e.target.closest('[data-tq]'); if (!b || !T) return;
     const q = b.dataset.tq;
     if (q === 'end') { finish(true); return; }
-    if (q === 'gotit') { T.tip = null; lastHTML = ''; draw(); return; }
-    if (q === 'show' && T.tip && T.tip.point) { const t = A.S.controls.target, c = A.S.camera.position, x = T.tip.point.x, z = T.tip.point.z, y = A.view.heightAt(x, z); c.x += x - t.x; c.y += y - t.y; c.z += z - t.z; t.set(x, y, z); A.S.controls.update(); return; }
     if (q === 'skip' || q === 'next') enter(T.i + 1);
   });
 
   window.HALLOW_TUT = {
     // api: the page's own calls and state (window.HALLOW)
     start(api) {
-      A = api; T = { i: -1, list: steps(), tips: new Set(), finished: false, tip: null, pid: null, granted: false, paid: null };
+      A = api; T = { i: -1, list: steps(), finished: false, pid: null, granted: false, paid: null };
       if (!ring.parentNode) { document.body.appendChild(ring); document.body.appendChild(dot); requestAnimationFrame(frame); }
       enter(0);
     },
-    stop() { if (T) { T.finished = true; T.tip = null; hide(); } T = null; },
+    stop() { if (T) { T.finished = true; hide(); } T = null; },
     active: () => !!T && !T.finished,
-    state: () => T && { step: T.i, id: T.list[T.i] ? T.list[T.i].id : null, doneAt: T.doneAt, finished: T.finished, tip: T.tip && T.tip.title },
+    state: () => T && { step: T.i, id: T.list[T.i] ? T.list[T.i].id : null, doneAt: T.doneAt, finished: T.finished },
     // Done waits while a lesson needs this season as it is
     blockDone() { if (!T || T.finished) return ''; return T.i < T.list.findIndex((s) => s.id === 'season') ? 'The clock starts in a moment: finish this step first, or press “Skip tutorial”.' : ''; },
     event(ev) {
       if (!T || !A.W) return;
-      const W = A.W;
       if (ev.type === 'granted' && ev.g === ME) T.granted = true;
       if (ev.type === 'payout' && T.paid == null) T.paid = ev.tot[ME];
-      if (!T.finished || T.tip || performance.now() - T.finishedAt < 12000) return;
-      if (ev.type === 'wish' && !T.tips.has('wish')) { const v = W.villages[ev.v]; if (v && v.wish && SIM().peopleOf(W, v).some((p) => p.god === ME)) tip('wish', v); }
-      else if (ev.type === 'cast' && ev.g !== ME && SIM().WRATH[ev.key] && !T.tips.has('wrath')) {
-        const v = SIM().villageNear(W, ev.x, ev.z, 12);
-        if (v && SIM().peopleOf(W, v).some((p) => p.god === ME)) tip('wrath', v, SIM().GODS[ev.g].name);
-      }
     },
   };
 })();
