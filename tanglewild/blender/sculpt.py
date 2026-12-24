@@ -97,7 +97,11 @@ class Beast:
             if p.sub: h = np.clip(.5 - .5 * (d + di) / p.k, 0, 1); d = d + (-di - d) * h + p.k * h * (1 - h)
             else: h = np.clip(.5 + .5 * (d - di) / p.k, 0, 1); d = d + (di - d) * h - p.k * h * (1 - h)
             if full: D.append((di, t))
+        if s.floor: u = -P[:, 2]; k = .03 * s.floor; h = np.clip(.5 - .5 * (d - u) / k, 0, 1); d = d + (u - d) * h + k * h * (1 - h) # flat soles
         return (d, D) if full else d
+    floor = 0
+    def hit(s, o, d, far=2.): # where a ray from inside leaves the skin, and which way the skin faces there
+        o, d = A(*o), unit(A(*d)); t = np.linspace(0, far, 900); f = s.field(o + d * t[:, None]); i = np.where((f[:-1] < 0) & (f[1:] >= 0))[0]; i = i[-1] if len(i) else 0; p = o + d * (t[i] + (t[1] - t[0]) * (-f[i] / (f[i + 1] - f[i] + 1e-9))); return p, s.grad(p[None], .008)[0]
     def grad(s, P, e=.006):
         g = np.zeros((len(P), 3))
         for a in range(3): o = np.zeros(3); o[a] = e; g[:, a] = s.field(P + o) - s.field(P - o)
@@ -114,6 +118,21 @@ class Beast:
         for _ in range(3): v = v - s.grad(v) * np.clip(s.field(v), -h, h)[:, None] * .9
         fc = lambda: np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); fn = fc(); N = s.grad(v, .012)
         if (fn * N[f].mean(1)).sum() < 0: f = f[:, ::-1]; fn = -fn
+        if s.meta.pop('crisp', 1): # more triangles only where two colours meet, so that borders are clean lines
+            cc = s.tones(v, N)[0]
+            for _ in range(2):
+                E = np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1); u, iv = np.unique(E, axis=0, return_inverse=True); iv = iv.reshape(-1).reshape(3, -1).T; cut = (np.abs(cc[u[:, 0]] - cc[u[:, 1]]).max(1) > .09) & (np.linalg.norm(v[u[:, 0]] - v[u[:, 1]], axis=1) > h * 1.2)
+                if not cut.any(): break
+                nid = np.full(len(u), -1); nid[cut] = len(v) + np.arange(cut.sum()); nv = (v[u[cut, 0]] + v[u[cut, 1]]) / 2; nv = nv - s.grad(nv) * np.clip(s.field(nv), -h, h)[:, None]; nn = s.grad(nv, .012); cc = np.vstack([cc, s.tones(nv, nn)[0]]); v = np.vstack([v, nv]); N = np.vstack([N, nn]); out = []
+                for t, e in zip(f.tolist(), nid[iv].tolist()):
+                    q = [t[0], e[0], t[1], e[1], t[2], e[2]]; m = (e[0] >= 0) + (e[1] >= 0) + (e[2] >= 0)
+                    if m == 0: out.append(t)
+                    elif m == 3: out += [[t[0], e[0], e[2]], [e[0], t[1], e[1]], [e[2], e[1], t[2]], [e[0], e[1], e[2]]]
+                    else:
+                        q = [x for x in q if x >= 0]
+                        if m == 1: i = next(i for i, x in enumerate(q) if x in e); out += [[q[i], q[(i + 1) % 4], q[(i + 2) % 4]], [q[i], q[(i + 2) % 4], q[(i + 3) % 4]]]
+                        else: i = next(i for i in range(5) if q[i] in e and q[(i + 2) % 5] in e and q[(i + 1) % 5] in t); out += [[q[i], q[(i + 1) % 5], q[(i + 2) % 5]], [q[i], q[(i + 2) % 5], q[(i + 3) % 5]], [q[i], q[(i + 3) % 5], q[(i + 4) % 5]]]
+                f = np.array(out); fn = fc()
         ar = np.linalg.norm(fn, axis=1); ok = ar > 1e-9; f, fn, ar = f[ok], fn[ok], ar[ok]; fn = unit(fn); bn = [b[0] for b in s.bones]; d, D = s.field(v, True); W = np.zeros((len(v), len(bn))); dm = np.min([x[0] for x, p in zip(D, s.prims) if not p.sub], 0)
         for (di, t), p in zip(D, s.prims):
             if p.sub: continue
@@ -152,7 +171,7 @@ class Beast:
             b2 = swap(bone) if isinstance(bone, str) else [swap(b) for b in bone]; s.mesh(v * (-1, 1, 1), f[:, ::-1], b2, C, mat, glow, np.array(n) * (-1, 1, 1), False, w)
         return s
     def tube(s, bone, pts, rad, col, tip=None, seg=8, n=10, mat='bone', glow=0, both=False, flat=1, ridge=0, shape=None):
-        rm = max(rad); seg = min(seg, 4 if rm < .006 else 5 if rm < .012 else 6 if rm < .02 else 8 if rm < .04 else 12); n = max(2, n if n > 24 else min(n, int(n * .7 + 1.6)))
+        rm = max(rad); seg = min(seg, 5 if rm < .005 else 7 if rm < .012 else 10 if rm < .03 else 14)
         c = curve(np.hstack([np.array(pts, float), np.interp(np.linspace(0, 1, len(pts)), np.linspace(0, 1, len(rad)), rad)[:, None]]), n); p, r = c[:, :3], np.maximum(c[:, 3], .0015); T = unit(np.gradient(p, axis=0)); u = unit(np.cross(T[0], (0, 0, 1) if abs(T[0][2]) < .9 else (0, 1, 0))); V, C, Nn, tt = [], [], [], []; a_, b_ = hx(col), hx(col if tip is None else tip)
         for i in range(n):
             u = unit(u - T[i] * (u @ T[i])); w = np.cross(T[i], u); rr = r[i] * (1 + ridge * math.sin(i * 2.6))
@@ -176,7 +195,7 @@ class Beast:
             v = np.array(V); f = np.array([(q[0], q[1], q[2]) for q in F] + [(q[0], q[2], q[3]) for q in F]); fn = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]); n = np.zeros_like(v); [np.add.at(n, f[:, i], fn) for i in range(3)]; n = unit(n); n = n * np.sign((n * N).sum(1) + 1e-9)[:, None]; N = unit(N + n * .35)
         return s.mesh(V, F, bone, np.array(C), mat, g, N, both, s._along(bone, tt))
     def ball(s, bone, c, r, col, mat='skin', seg=10, glow=0, both=False, rot=(0, 0, 0), cap=1., col2=None, axis=2):
-        seg = min(max(seg, 6), 7 if np.max(r) < .02 else 9 if np.max(r) < .05 else 12)
+        seg = min(max(seg, 6), 8 if np.max(r) < .008 else 16)
         r = A(*((r,) * 3 if np.isscalar(r) else r)); rg = max(3, int(seg * .55)); R = rotm(*rot); V, F, N, C = [], [], [], []
         for i in range(rg + 1):
             a = i / rg * math.pi * cap
@@ -185,10 +204,10 @@ class Beast:
             for j in range(seg): q = (i * seg + j, (i + 1) * seg + j, (i + 1) * seg + (j + 1) % seg, i * seg + (j + 1) % seg); F.append(q)
         return s.mesh(V, F, bone, np.array(C), mat, glow, N, both)
     def eye(s, bone, c, r, look, iris='#d08a2a', lid=None, slit=0, both=True, white=None, seg=14, pupil=.5, lidup=.5):
-        seg = 14; r = r * 1.14
+        seg = 20; r = r * 1.05
         """an eyeball that knows where it looks: rings of pupil, iris and dark rim, with a lid that can blink"""
         c = A(*c); f = unit(A(*look)); u = unit(np.cross(A(0, 0, 1), f)); w = np.cross(f, u); V, F, N, C = [], [], [], []; ir = hx(iris); dk = hx('#120d10')
-        rings = [(0, dk), (.22 + pupil * .42, dk), (.24 + pupil * .42, ir), (1.0, ir), (1.02, hx(white) if white else dk), (1.75, dk)]
+        rings = [(0, dk), (.18 + pupil * .36, dk), (.2 + pupil * .36, ir * .8), (.62, ir), (.8, ir * 1.12), (.82, dk), (.88, dk), (.9, hx(white)), (1.75, hx(white))] if white else [(0, dk), (.22 + pupil * .42, dk), (.24 + pupil * .42, ir), (1.0, ir), (1.02, dk), (1.75, dk)]
         for a, cc in rings:
             for j in range(seg): b = j / seg * math.tau; sx = (.42 if slit and 0 < a < .5 else 1); o = f * math.cos(a) + (u * math.cos(b) * sx + w * math.sin(b)) * math.sin(a); V.append(c + o * r); N.append(o); C.append(np.clip(cc, 0, 1))
         for i in range(len(rings) - 1):
@@ -197,11 +216,11 @@ class Beast:
         if lid is not None: # half a shell, resting back over the eye
             lb = 'lid' + ('L' if c[0] >= 0 else 'R') if both else 'lid'
             if not any(b[0] == lb for b in s.bones): s.bone(lb, bone, c, both)
-            V, F, N = [], [], []; R = r * 1.12; m = 9; e0 = lidup
-            for i in range(4):
-                el = e0 + (i / 3) * (2.5 - e0)
+            V, F, N = [], [], []; R = r * 1.1; m = 15; e0 = lidup
+            for i in range(7):
+                el = e0 + (i / 6) * (2.5 - e0)
                 for j in range(m): az = (j / (m - 1) - .5) * math.pi; o = u * math.sin(az) + math.cos(az) * (f * math.cos(el) + w * math.sin(el)); V.append(c + o * R); N.append(o)
-            F = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(3) for j in range(m - 1)]; s.mesh(V, F, lb, hx(lid), 'skin', 0, N, both); s.meta['lidax'] = [round(float(q), 3) for q in (u[0], u[2], -u[1])]
+            F = [(i * m + j, i * m + j + 1, (i + 1) * m + j + 1, (i + 1) * m + j) for i in range(6) for j in range(m - 1)]; s.mesh(V, F, lb, hx(lid), 'skin', 0, N, both); s.meta['lidax'] = [round(float(q), 3) for q in (u[0], u[2], -u[1])]
         return s
     def spots(s, ids): # where an element can grow later: points along the back, head and tail, each with its bone
         if hasattr(s, 'G0'): P, N = s.G0['v'], s.G0['n']
