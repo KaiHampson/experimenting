@@ -1,5 +1,5 @@
 """Dry land, marsh and the frost: middle-sized four-legged creatures."""
-from plush import *
+from real import *
 C = {}
 def beast(f): C[f.__name__.rstrip('_')] = f; return f
 @beast

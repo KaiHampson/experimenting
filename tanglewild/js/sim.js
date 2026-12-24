@@ -2,31 +2,13 @@
    Keepers, whether people or computers, act only through input() and op(), so everyone plays by the same rules. */
 (function (root) {
 'use strict';
-const TWL = root.TWLand || require('./land.js');
+const TWL = root.TWLand || require('./land.js'), Q = root.TWKinds || require('./kinds.js');
+const { WORKS, WK, KINDS, KK, TOOLS, GROUND, ELEM, EK } = Q;
 const DT = .1, DAY = 60, DAYS_PER_SEASON = 3, REACH = 15, SPEED = 8.6;
 const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 const HOME_R = [0, 15, 18.5, 22], HOME_GAP = 33;
-const WORKS = {
-  meadow:  { n: 'Meadow',  cost: 8,  grow: 7,  gives: 1, r: 3.3 },
-  thicket: { n: 'Berry thicket', cost: 9, grow: 9, gives: 1, r: 3.1 },
-  grove:   { n: 'Grove',   cost: 11, grow: 13, gives: 1, r: 3.4 },
-  willow:  { n: 'Willows', cost: 12, grow: 9,  gives: 1, r: 3.0 },
-  den:     { n: 'Rock den', cost: 16, grow: 5, gives: 1, r: 3.2 },
-};
-const WK = Object.keys(WORKS);
-/* what each animal wants, what it pays at dusk, how big a deal it is */
-const KINDS = {
-  rabbit: { n: 'Rabbit', pts: 1, want: { meadow: 1 }, sp: 5.2, w: 5 },
-  deer:   { n: 'Deer',   pts: 2, want: { meadow: 1, grove: 1 }, sp: 6.0, w: 4.4 },
-  beaver: { n: 'Beaver', pts: 2, want: { willow: 1 }, sp: 3.4, w: 2.2 },
-  fox:    { n: 'Fox',    pts: 5, want: { thicket: 1, rabbit: 2 }, sp: 6.2, w: 2.0 },
-  heron:  { n: 'Heron',  pts: 3, want: { pond: 1 }, sp: 7.5, w: 1.8 },
-  otter:  { n: 'Otter',  pts: 5, want: { pond: 1, thicket: 1 }, sp: 4.4, w: 1.5 },
-  bear:   { n: 'Bear',   pts: 9, want: { den: 1, thicket: 1, pond: 1 }, sp: 4.6, w: 1.1 },
-  wolf:   { n: 'Wolf',   pts: 9, want: { den: 1, deer: 2 }, sp: 6.8, w: 1.1 },
-  stag:   { n: 'White stag', pts: 10, want: { meadow: 2, grove: 2 }, sp: 7.0, w: 0 },
-};
-const KK = Object.keys(KINDS), TIER = ['rabbit', 'beaver', 'heron', 'deer', 'stag', 'fox', 'otter', 'bear', 'wolf'];
+const ROOM = [0, 7, 10, 15], CROWD = 138, YOUNG = 32; // creatures one lantern can keep, creatures in the whole valley, seconds a young one takes to grow
+const NEAT = KK.slice().sort((a, b) => KINDS[a].pts - KINDS[b].pts), RANK = {}; NEAT.forEach((k, i) => { RANK[k] = i; });
 const BOONS = {
   swift:  { n: 'Swift feet', d: 'Walk 20% faster' },
   thumb:  { n: 'Green thumb', d: 'Plants grow twice as fast' },
@@ -40,24 +22,30 @@ const BOONS = {
 const TITLES = {
   land:  { n: 'Widest lands', d: 'most lantern light' },
   kinds: { n: 'Most kinds', d: 'most kinds of animal' },
-  pond:  { n: 'Great water', d: 'biggest pond' },
+  pond:  { n: 'Great water', d: 'most water in one light' },
   lead:  { n: 'Shepherd', d: 'most animals led home' },
   roam:  { n: 'Wanderer', d: 'most old stones found' },
 };
 /* dreams: a goal you pick for yourself. Reach it for its points, then dream again. */
-const cnt = (q) => (W, k) => { let n = 0; for (const a of W.an) if (a.k === q && (a.st === 'home' || a.st === 'hunt')) { const h = byId(W.homes, a.h); if (h && h.k === k.i) n++; } return n; };
+const mineOf = (W, k) => W.an.filter((a) => (a.st === 'home' || a.st === 'hunt') && (byId(W.homes, a.h) || {}).k === k.i);
+const cnt = (q) => (W, k) => mineOf(W, k).filter((a) => a.k === q).length, grp = (g) => (W, k) => mineOf(W, k).filter((a) => KINDS[a.k].g === g).length, best = (f) => (W, k) => W.homes.reduce((m, h) => h.k === k.i ? Math.max(m, f(W, h)) : m, 0);
+const water = (W, h) => { const G = habitat(W, h); return Math.round(G.pool + G.pond); };
 const DREAMS = {
-  warren: { n: 'Rabbit country', d: '8 rabbits living with you', need: 8, pts: 25, i: 'rabbit', f: cnt('rabbit') }, herd: { n: 'The great herd', d: '6 deer living with you', need: 6, pts: 40, i: 'deer', f: cnt('deer') },
-  hollow: { n: 'Fox hollow', d: '4 foxes living with you', need: 4, pts: 45, i: 'fox', f: cnt('fox') }, marsh: { n: 'Heron marsh', d: '4 herons living with you', need: 4, pts: 35, i: 'heron', f: cnt('heron') },
-  play: { n: 'Otter play', d: '3 otters living with you', need: 3, pts: 45, i: 'otter', f: cnt('otter') }, bears: { n: 'Bear country', d: '3 bears living with you', need: 3, pts: 60, i: 'bear', f: cnt('bear') },
-  pack: { n: 'The pack', d: '3 wolves living with you', need: 3, pts: 60, i: 'wolf', f: cnt('wolf') }, crown: { n: 'The white stag', d: 'Give the white stag a home', need: 1, pts: 45, i: 'stag', f: cnt('stag') },
-  lodges: { n: 'Three dams', d: 'Beavers keeping 3 ponds for you', need: 3, pts: 50, i: 'beaver', f: (W, k) => W.ponds.filter((p) => p.lv > .7 && (byId(W.homes, p.h) || {}).k === k.i).length },
-  kinds: { n: 'Everyone welcome', d: '7 kinds of animal at once', need: 7, pts: 45, i: 'lantern1', f: (W, k) => KK.filter((q) => cnt(q)(W, k) > 0).length }, lands: { n: 'A lit valley', d: '5 lanterns of your own', need: 5, pts: 40, i: 'lantern1', f: (W, k) => W.homes.filter((h) => h.k === k.i).length },
+  warren: { n: 'Tufthare country', d: '5 Tufthares living with you', need: 5, pts: 30, i: 'rabbit', f: cnt('rabbit') }, herd: { n: 'The great herd', d: '4 Dappleharts living with you', need: 4, pts: 40, i: 'deer', f: cnt('deer') },
+  hollow: { n: 'Fox hollow', d: '2 Rustbrushes living with you', need: 2, pts: 45, i: 'fox', f: cnt('fox') }, bears: { n: 'Bear country', d: '2 Honeybacks living with you', need: 2, pts: 50, i: 'bear', f: cnt('bear') }, pack: { n: 'The pack', d: '2 Briarwolves living with you', need: 2, pts: 50, i: 'wolf', f: cnt('wolf') },
+  crown: { n: 'The Moonstag', d: 'Give the Moonstag a home', need: 1, pts: 45, i: 'stag', f: cnt('stag') }, whale: { n: 'Room for a whale', d: 'Give a Whalet a home', need: 1, pts: 55, i: 'whalet', f: cnt('whalet') },
+  shoal: { n: 'Water garden', d: '7 water creatures living with you', need: 7, pts: 45, i: 'glimmerfin', f: grp('water') }, marsh: { n: 'Queen of the bog', d: '5 marsh creatures living with you', need: 5, pts: 45, i: 'croakus', f: grp('marsh') }, dunes: { n: 'Little desert', d: '6 sand creatures living with you', need: 6, pts: 45, i: 'oasis', f: grp('sand') },
+  snows: { n: 'Endless winter', d: '5 frost creatures living with you', need: 5, pts: 45, i: 'waddlecap', f: grp('frost') }, forge: { n: 'The warm ground', d: '5 ember creatures living with you', need: 5, pts: 45, i: 'kettletoise', f: grp('ember') }, dark: { n: 'Night garden', d: '5 gloam creatures living with you', need: 5, pts: 45, i: 'gloamcat', f: grp('gloam') },
+  lake: { n: 'A lake of your own', d: '250 m² of water in one light', need: 250, pts: 40, i: 'isleback', f: best(water) }, peak: { n: 'Mountain maker', d: 'Ground 8 m above one of your lanterns', need: 8, pts: 35, i: 'glasshorn', f: best((W, h) => Math.floor(habitat(W, h).hill)) },
+  young: { n: 'Nursery', d: '5 young born in your light from now on', need: 5, pts: 40, i: 'snowpuff', f: (W, k) => (k.stats.young || 0) - (k.dm || 0), rel: (k) => k.stats.young || 0 }, gifts: { n: 'Gift giver', d: '4 of your creatures carrying an element', need: 4, pts: 40, i: 'flarewing', f: (W, k) => mineOf(W, k).filter((a) => a.el).length },
+  giants: { n: 'Big hearts', d: '3 creatures worth 8 or more', need: 3, pts: 50, i: 'mammoo', f: (W, k) => mineOf(W, k).filter((a) => KINDS[a.k].pts >= 8).length },
+  lodges: { n: 'Three dams', d: 'Logsnouts keeping 3 ponds for you', need: 3, pts: 50, i: 'beaver', f: (W, k) => W.ponds.filter((p) => p.lv > .7 && (byId(W.homes, p.h) || {}).k === k.i).length },
+  kinds: { n: 'Everyone welcome', d: '10 kinds of creature at once', need: 10, pts: 50, i: 'raccoon', f: (W, k) => new Set(mineOf(W, k).map((a) => a.k)).size }, lands: { n: 'A lit valley', d: '5 lanterns of your own', need: 5, pts: 40, i: 'lantern1', f: (W, k) => W.homes.filter((h) => h.k === k.i).length },
   beacon: { n: 'Beacon', d: '2 full-bright lanterns', need: 2, pts: 45, i: 'lantern3', f: (W, k) => W.homes.filter((h) => h.k === k.i && h.lv > 2).length }, stones: { n: 'Pilgrim', d: 'Visit all 5 old stones', need: 5, pts: 30, i: 'shrine', f: (W, k) => k.nfound },
-  thief: { n: 'Sweet talker', d: 'Lead home 4 animals taken from rivals', need: 4, pts: 40, i: 'fox', f: (W, k) => k.stats.stolen - (k.dm || 0), rel: (k) => k.stats.stolen }, guide: { n: 'Pied piper', d: 'Lead 8 animals home from now on', need: 8, pts: 35, i: 'deer', f: (W, k) => k.led - (k.dm || 0), rel: (k) => k.led },
+  thief: { n: 'Sweet talker', d: 'Lead home 4 creatures taken from rivals', need: 4, pts: 40, i: 'raccoon', f: (W, k) => k.stats.stolen - (k.dm || 0), rel: (k) => k.stats.stolen }, guide: { n: 'Pied piper', d: 'Lead 8 creatures home from now on', need: 8, pts: 35, i: 'deer', f: (W, k) => k.led - (k.dm || 0), rel: (k) => k.led },
 };
 const DK = Object.keys(DREAMS), dreamN = (W, k, id) => Math.max(0, Math.min(DREAMS[id].need, DREAMS[id].f(W, k)));
-function offerDreams(W, k) { const pool = DK.filter((d) => !k.dreamt.includes(d) && !(W.k.length < 2 && d === 'thief') && !(d === 'crown' && !W.an.some((a) => a.k === 'stag' && a.st !== 'home')) && (DREAMS[d].rel || dreamN(W, k, d) < DREAMS[d].need * .7)); k.doffer = []; while (k.doffer.length < 3 && pool.length) k.doffer.push(pool.splice((W.R() * pool.length) | 0, 1)[0]); if (!k.doffer.length) k.doffer = null; }
+function offerDreams(W, k) { const pool = DK.filter((d) => !k.dreamt.includes(d) && !(W.k.length < 2 && d === 'thief') && !(d === 'crown' && !W.an.some((a) => a.k === 'stag' && a.st !== 'home')) && !(d === 'CROWN' && !W.an.some((a) => a.k === 'stag' && a.st !== 'home')) && (DREAMS[d].rel || dreamN(W, k, d) < DREAMS[d].need * .7)); k.doffer = []; while (k.doffer.length < 3 && pool.length) k.doffer.push(pool.splice((W.R() * pool.length) | 0, 1)[0]); if (!k.doffer.length) k.doffer = null; }
 const TK = Object.keys(TITLES), TITLE_PTS = 8, STAG_FEAT = 0;
 const COLORS = ['#ff8a3c', '#37b6ff', '#c06bff', '#ffd23c'];
 const NAMES = ['Bramble', 'Sorrel', 'Pip', 'Wren', 'Tansy', 'Moss', 'Juniper', 'Rook'];
@@ -67,14 +55,14 @@ function create(o) {
   o = o || {};
   const L = o.land || TWL.make(o.seed || 1), R = TWL.rng((o.seed || 1) * 31 + 7);
   const W = { seed: o.seed || 1, L, R, t: 0, day: 0, dayT: 0, days: (o.days || 12), nid: 1, k: [], homes: [], works: [], an: [], ponds: [], ev: [], evn: 0, over: 0, holdDay: !!o.holdDay, noWild: !!o.noWild,
-    motes: L.motes.map((m, i) => ({ x: m.x, z: m.z, on: 1, at: 0 })), shr: L.shrines.map((s) => ({ x: s.x, z: s.z, by: -1 })), sup: new Map(), spawnT: 0, stagDone: 0, herdDone: 0, titles: {}, relax: !!o.relax };
+    motes: L.motes.map((m, i) => ({ x: m.x, z: m.z, on: 1, at: 0 })), shr: L.shrines.map((s) => ({ x: s.x, z: s.z, by: -1 })), sup: new Map(), spawnT: 0, stagDone: 0, herdDone: 0, titles: {}, relax: !!o.relax, free: !!o.free };
   for (let i = 0; i < (o.keepers || 4); i++) addKeeper(W, i, { name: NAMES[i], ai: true, skill: o.skill == null ? 1 : o.skill });
-  for (let i = 0; i < 12; i++) spawn(W, pick(W), true);
+  for (const q of ['rabbit', 'rabbit', 'rabbit', 'deer', 'deer', 'bumble']) spawn(W, q, true); for (let i = 0; i < 7; i++) spawn(W, pick(W), true);
   return W;
 }
 function addKeeper(W, i, p) {
   const s = W.L.starts[i % 4];
-  const k = { i, name: p.name, hat: p.hat == null ? i : p.hat, ai: p.ai, skill: p.skill, style: p.style, x: s.x, z: s.z, dir: 0, mv: 0, ix: 0, iz: 0, hold: 0, glow: 34, pts: 0, stun: 0, clap: 0, luring: 0, lureP: 0, boons: [], offer: null, dream: null, doffer: null, dreamt: [], dt: 0, dn: 0, dm: 0, found: 0, nfound: 0, led: 0, hist: [], day: 0, B: null, stats: { home: 0, titles: 0, first: 0, planted: 0, stolen: 0, lost: 0 } };
+  const k = { i, name: p.name, hat: p.hat == null ? i : p.hat, ai: p.ai, skill: p.skill, style: p.style, x: s.x, z: s.z, dir: 0, mv: 0, ix: 0, iz: 0, hold: 0, glow: 34, pts: 0, stun: 0, clap: 0, luring: 0, lureP: 0, boons: [], offer: null, dream: null, doffer: null, dreamt: [], dt: 0, dn: 0, dm: 0, found: 0, nfound: 0, led: 0, pin: '', hist: [], day: 0, B: null, stats: { home: 0, titles: 0, first: 0, planted: 0, stolen: 0, lost: 0 } };
   W.k[i] = k; return k;
 }
 const ev = (W, t, o) => { W.ev.push(Object.assign({ n: ++W.evn, t, at: W.t }, o)); if (W.ev.length > 40) W.ev.shift(); };
@@ -86,25 +74,40 @@ const price = (W, k, what) => { let c = what === 'home' ? homeCost(W, k) : what 
 const homeCost = (W, k) => { const n = W.homes.filter((h) => h.k === k.i).length; return n === 0 ? 0 : 8 + 14 * n; };
 
 /* ---- what a home offers, and who can live there ---- */
+/* the ground a lantern lights. Each patch belongs to the nearest lantern; worked out again only when land or lanterns change */
+function habitat(W, h) {
+  const L = W.L; let near = W.homes.filter((o) => o !== h && dist(o, h) < HOME_R[o.lv] + HOME_R[h.lv]), key = L.ver + ':' + h.lv; for (const o of near) key += ',' + o.id + '.' + o.lv;
+  let G = h.G; if (!G || G.key !== key) {
+    G = h.G = { key, clover: 0, sand: 0, moss: 0, frost: 0, ember: 0, gloam: 0, pool: 0, deep: 0, hill: 0, wet: [], pond: 0 }; const y0 = L.at(h.x, h.z), A = TWL.CELL * TWL.CELL;
+    L.each(h.x, h.z, HOME_R[h.lv], (q, d) => { const x = (q % TWL.N) * TWL.CELL, z = ((q / TWL.N) | 0) * TWL.CELL; for (const o of near) { const e = (o.x - x) ** 2 + (o.z - z) ** 2; if (e < d * d && e < HOME_R[o.lv] ** 2) return; } if (L.h[q] - y0 > G.hill) G.hill = L.h[q] - y0; if (L.pl[q] > TWL.NOPOOL) { G.pool += A; if (L.pl[q] - L.h[q] > 1) G.deep += A; G.wet.push(q); } else if (L.g[q]) G[GROUND[L.g[q]]] += A; });
+  }
+  G.pond = 0; for (const p of W.ponds) if (p.lv > .7 && touches(W, h, p)) G.pond += Math.min(160, p.f.area); return G;
+}
+const isRes = (n) => Q.RES[n] && n !== 'hill' && n !== 'room';
 function supply(W, h) {
-  const s = { meadow: 0, thicket: 0, grove: 0, willow: 0, den: 0, pond: 0, rabbit: 0, deer: 0, shelter: 0, water: 0, parea: 0 };
-  for (const w of W.works) if (w.h === h.id && w.g >= 1) s[w.k] += WORKS[w.k].gives;
-  for (const p of W.ponds) if (p.lv > .7 && touches(W, h, p)) { s.pond += pondRoom(p); s.parea += p.f.area; }
-  for (const a of W.an) if (a.h === h.id && a.st === 'home' && s[a.k] != null) s[a.k]++;
-  s.shelter = s.thicket + s.grove * 2 + s.den * 3; s.water = (s.pond || W.L.water(h.x, h.z) < HOME_R[h.lv] - 2) ? 1 : 0;
+  const G = habitat(W, h), s = { shelter: 0, water: 0, room: ROOM[h.lv], hill: G.hill, pool: G.pool + G.pond, deep: G.deep + G.pond * .3, pond: G.pond };
+  for (const n of WK) s[n] = 0; for (const n of GROUND) if (n) s[n] = G[n];
+  for (const w of W.works) if (w.h === h.id && w.g >= 1) s[w.k]++;
+  for (const a of W.an) if (a.h === h.id && a.st === 'home') s[a.k] = (s[a.k] || 0) + 1;
+  s.shelter = s.thicket + s.grove * 2 + s.den * 3; s.water = (s.pool > 8 || W.L.water(h.x, h.z) < HOME_R[h.lv] - 2) ? 1 : 0;
   return s;
 }
-const pondRoom = (p) => 1 + Math.min(3, Math.floor(p.f.area / 150));
 function touches(W, h, p) { const key = h.id + ':' + h.lv; if (p.near[key] == null) { let n = 0; const r2 = HOME_R[h.lv] ** 2, N = TWL.N, C = TWL.CELL; for (const c of p.f.cells) { const x = (c % N) * C - h.x, z = ((c / N) | 0) * C - h.z; if (x * x + z * z < r2) n++; } p.near[key] = n >= 5 || (p.f.x - h.x) ** 2 + (p.f.z - h.z) ** 2 < r2 ? 1 : 0; } return p.near[key]; }
+const hardy = (k) => { const q = KINDS[k]; return q.g === 'frost' || q.g === 'water' || q.g === 'ember' || q.way === 3; }, camel = (k) => 'sand ember'.includes(KINDS[k].g);
 function allocate(W, h, extra) {
   const s = supply(W, h), left = Object.assign({}, s), res = W.an.filter((a) => a.h === h.id && a.st === 'home'); let ok = true; const unmet = new Map(); let cold = 0, sh = s.shelter;
-  res.sort((a, b) => TIER.indexOf(a.k) - TIER.indexOf(b.k) || a.id - b.id);
+  res.sort((a, b) => RANK[a.k] - RANK[b.k] || a.id - b.id); left.room -= res.length;
   const list = extra ? res.concat([extra]) : res;
-  for (const a of list) { const w = KINDS[a.k].want; let miss = null; for (const n in w) if (left[n] < w[n]) (miss = miss || []).push(n); if (!miss) for (const n in w) left[n] -= w[n]; if (miss) { unmet.set(a, miss); if (a === extra) ok = false; } sh--; if (sh < 0) cold++; }
+  for (const a of list) { const w = KINDS[a.k].want; let miss = null; for (const n in w) if ((left[n] || 0) < w[n]) (miss = miss || []).push(n); const no = KINDS[a.k].no; if (!miss && no && s[no] > 10) miss = ['no']; if (!miss) for (const n in w) if (n !== 'hill') left[n] -= w[n]; if (miss) { unmet.set(a, miss); if (a === extra) ok = false; } if (hardy(a.k)) continue; sh--; if (sh < 0) cold++; }
   return { s, left, unmet, ok, cold, res };
 }
-function fits(W, h, kind) { const A = h.A || (h.A = allocate(W, h)); const w = KINDS[kind].want; for (const n in w) if (A.left[n] < w[n]) return false; if (kind === 'beaver' && !W.L.damSite(h.x, h.z, HOME_R[h.lv] + 6)) return A.s.water > 0; return true; }
-function missing(W, h, kind) { const A = h.A || (h.A = allocate(W, h)), w = KINDS[kind].want, m = []; for (const n in w) for (let i = Math.max(0, A.left[n]); i < w[n]; i++) m.push(n); return m; }
+const damOk = (W, h) => h.dk === W.L.ver + '.' + h.lv ? h.dv : (h.dk = W.L.ver + '.' + h.lv, h.dv = !!W.L.damSite(h.x, h.z, HOME_R[h.lv] + 6));
+/* what is still missing before one more of this kind could live here: [{ n, have, need }] */
+function missing(W, h, kind) {
+  const A = h.A || (h.A = allocate(W, h)), K = KINDS[kind], m = []; for (const n in K.want) { const have = Math.max(0, A.left[n] || 0); if (have < K.want[n]) m.push({ n, have: Math.floor(have * 10) / 10, need: K.want[n] }); }
+  if (K.no && A.s[K.no] > 10) m.push({ n: 'no', have: 0, need: 1, g: K.no }); if (kind === 'beaver' && A.s.pool < 25 && !damOk(W, h)) m.push({ n: 'pool', have: Math.floor(A.s.pool), need: 25 }); if (A.left.room < 1) m.push({ n: 'room', have: 0, need: 1 }); return m;
+}
+function fits(W, h, kind) { return missing(W, h, kind).length === 0; }
 
 /* ---- acts ---- */
 function canPlace(W, k, what, x, z) {
@@ -112,19 +115,42 @@ function canPlace(W, k, what, x, z) {
   if (near > REACH) return 'Too far: walk closer';
   if (L.edge(x, z) < 15) return 'Too close to the mountains';
   if (what === 'home') {
-    if (L.water(x, z) < 1) return 'Not in the water'; if (L.slope(x, z) > .5) return 'Too steep';
+    if (L.water(x, z) < 1 || L.poolAt(x, z) != null) return 'Not in the water'; if (L.slope(x, z) > .5) return 'Too steep';
     for (const h of W.homes) if ((h.x - x) ** 2 + (h.z - z) ** 2 < HOME_GAP * HOME_GAP) return 'Too close to another lantern';
     if (inPond(W, x, z)) return 'Not in the water';
     if (k.glow < price(W, k, 'home')) return 'Not enough glow'; return '';
   }
   const h = homeAt(W, x, z); if (!h || h.k !== k.i) return h ? 'That is ' + W.k[h.k].name + '’s land' : 'Plant inside your lantern light';
   const T = WORKS[what]; if (Math.sqrt((h.x - x) ** 2 + (h.z - z) ** 2) < 4.2) return 'Too close to the lantern';
-  if (what === 'willow') { const w = L.water(x, z); if (w > 9) return 'Willows grow beside a stream'; }
-  if (L.water(x, z) < .3) return 'Not in the water'; if (L.slope(x, z) > .75) return 'Too steep';
-  if (inPond(W, x, z)) return 'Not in the pond';
+  const bad = growErr(W, what, x, z); if (bad) return bad;
   for (const w of W.works) if ((w.x - x) ** 2 + (w.z - z) ** 2 < (WORKS[w.k].r + T.r - .3) ** 2) return 'No room here';
   if (k.glow < price(W, k, what)) return 'Not enough glow'; return '';
 }
+/* why a plant can't grow on this spot, or '' */
+function growErr(W, what, x, z) {
+  const L = W.L, on = WORKS[what].on, pool = L.poolAt(x, z) != null, pond = inPond(W, x, z);
+  if (on === 'water') return pool || (pond && pond.lv > .6) ? '' : WORKS[what].n + (what === 'coral' ? ' grows' : ' grow') + ' in a pool or beaver pond';
+  if (pool || L.water(x, z) < .3) return 'Not in the water'; if (pond) return 'Not in the pond'; if (L.slope(x, z) > .85) return 'Too steep';
+  if (what === 'willow') { let near = L.water(x, z) <= 9; if (!near) L.each(x, z, 7, (q) => { if (L.pl[q] > TWL.NOPOOL) near = true; }); return near ? '' : 'Willows grow beside a stream or a pool'; }
+  if (on) { const g = GROUND[L.ground(x, z)]; if (!on.includes(g)) return WORKS[what].n + ({ spike: ' grows', vent: ' opens' }[what] || ' grow') + ' only on ' + on.join(' or '); } return '';
+}
+/* what a brush stroke costs, or why it can't be done */
+const STROKE = (t) => t < 4 ? .02 : t === 4 ? .28 : t === 5 ? .1 : t === 12 ? .03 : .14;
+function canSculpt(W, k, t, x, z, s) {
+  const L = W.L, r = TWL.BRUSH[s]; if (!(t >= 0 && t < TOOLS.length) || !r) return { err: 'no' };
+  if (Math.sqrt((k.x - x) ** 2 + (k.z - z) ** 2) > REACH + 1) return { err: 'Too far: walk closer' }; if (L.edge(x, z) < 13) return { err: 'Too close to the mountains' };
+  if (!W.free) { const h = homeAt(W, x, z); if (!h || h.k !== k.i) return { err: h ? 'That is ' + W.k[h.k].name + '’s land' : 'Shape land inside your lantern light' }; }
+  if (t === 4) { for (const h of W.homes) if ((h.x - x) ** 2 + (h.z - z) ** 2 < (r + 2.6) ** 2) return { err: 'Too close to the lantern' }; for (const s of W.shr) if ((s.x - x) ** 2 + (s.z - z) ** 2 < (r + 3) ** 2) return { err: 'Too close to the old stone' }; for (const w of W.works) if (WORKS[w.k].on !== 'water' && (w.x - x) ** 2 + (w.z - z) ** 2 < (r + 1) ** 2) return { err: WORKS[w.k].n + ' in the way' }; }
+  if (t < 6 && W.ponds.length) { let hit = 0; L.each(x, z, r + 2, (q) => { for (const p of W.ponds) if (p.set.has(q)) hit = 1; }); if (hit) return { err: 'The Logsnouts look after this pond' }; for (const p of W.ponds) if ((p.f.x - x) ** 2 + (p.f.z - z) ** 2 < (r + 7) ** 2) return { err: 'Too close to the dam' }; }
+  const q = L.look(t, x, z, s); if (q.err) return q; if (q.area < 1.2) return { err: t === 5 ? 'No pool here' : 'Nothing to change here', same: 1 };
+  q.cost = Math.max(t === 12 ? 0 : 1, Math.round(q.area * STROKE(t) * (has(k, 'thrift') ? .8 : 1))); if (k.glow < q.cost) q.err = 'Not enough glow'; return q;
+}
+/* the gifts this creature could be given now, best first, or why not */
+function giftsFor(W, k, a) {
+  const h = a && byId(W.homes, a.h); if (!h || a.st !== 'home' || h.k !== k.i || a.baby > 0 || a.el) return []; const out = [];
+  EK.forEach((e, i) => { const n = W.works.filter((w) => w.h === h.id && w.g >= 1 && ELEM[e].from.includes(w.k)).length, used = W.an.filter((b) => b.h === h.id && b.el === i + 1).length; if (n > used) out.push(i + 1); }); return out;
+}
+const GIFT = 12;
 function inPond(W, x, z) { const C = TWL.CELL, c = Math.round(z / C) * TWL.N + Math.round(x / C); for (const p of W.ponds) if (p.set.has(c)) return p; return null; }
 function op(W, ki, a) {
   const k = W.k[ki]; if (!k || W.over) return 'no'; const [t, p, x, z] = a;
@@ -137,10 +163,16 @@ function op(W, ki, a) {
   if (t === 'work') { if (!WORKS[p]) return 'no'; const e = canPlace(W, k, p, x, z); if (e) return e; k.glow -= price(W, k, p); const h = homeAt(W, x, z); W.works.push({ id: W.nid++, h: h.id, k: p, x, z, g: 0 }); k.stats.planted++; ev(W, 'work', { k: ki, w: p, x, z }); return ''; }
   if (t === 'up') { const h = byId(W.homes, p); if (!h || h.k !== ki) return 'no'; if (h.lv >= 3) return 'Already at its brightest'; if (dist(h, k) > REACH) return 'Too far: walk closer'; const c = price(W, k, 'up' + (h.lv + 1)); if (k.glow < c) return 'Not enough glow'; k.glow -= c; h.lv++; h.A = null; ev(W, 'up', { k: ki, x: h.x, z: h.z, h: h.id }); return ''; }
   if (t === 'dig') { const w = byId(W.works, p); if (!w) return 'no'; const h = byId(W.homes, w.h); if (!h || h.k !== ki) return 'Not yours'; if (dist(w, k) > REACH) return 'Too far: walk closer'; W.works.splice(W.works.indexOf(w), 1); k.glow += Math.floor(WORKS[w.k].cost / 2); h.A = null; ev(W, 'dig', { k: ki, x: w.x, z: w.z }); return ''; }
+  if (t === 'sculpt') { const s = clampI(a[4], 0, 2), px = Math.round(x * 36) / 36, pz = Math.round(z * 36) / 36, q = canSculpt(W, k, p | 0, px, pz, s); if (q.err) return q.err; k.glow -= q.cost; W.L.shape(p | 0, px, pz, s); k.stats.shaped = (k.stats.shaped || 0) + q.area; resettle(W, px, pz, TWL.BRUSH[s] + 6); ev(W, 'shape', { k: ki, w: p | 0, x: px, z: pz, s }); return ''; }
+  if (t === 'pin') { k.pin = KINDS[p] && k.pin !== p ? p : ''; return ''; }
+  if (t === 'free') { const b = byId(W.an, p), h = b && byId(W.homes, b.h); if (!h || h.k !== ki) return 'Not yours'; if (dist(b, k) > REACH) return 'Too far: walk closer'; leave(W, b, 'free'); flee(W, b, h, 34); b.think = 9; return ''; }
+  if (t === 'gift') { const b = byId(W.an, p); if (!b) return 'no'; if (dist(b, k) > REACH) return 'Too far: walk closer'; const g = giftsFor(W, k, b); if (!g.includes(x)) return 'No grown plant left to give that'; const c = Math.round(GIFT * (has(k, 'thrift') ? .8 : 1)); if (k.glow < c) return 'Not enough glow'; k.glow -= c; b.el = x; k.pts += 2; k.stats.first += 2; ev(W, 'gift', { k: ki, a: b.k, e: x, x: b.x, z: b.z, id: b.id }); return ''; }
   if (t === 'clap') { if (k.clap > 0) return 'Not ready'; k.clap = has(k, 'thunder') ? 8 : 12; doClap(W, k); return ''; }
   if (t === 'drop') { for (const b of W.an) if (b.ld === ki) letGo(W, b); return ''; }
   return 'no';
 }
+/* after the land changes: plants that can't live there any more go, and lanterns count again */
+function resettle(W, x, z, r) { for (let i = W.works.length - 1; i >= 0; i--) { const w = W.works[i]; if ((w.x - x) ** 2 + (w.z - z) ** 2 < r * r && (WORKS[w.k].on || w.k === 'willow' || W.L.poolAt(w.x, w.z) != null) && growErr(W, w.k, w.x, w.z)) { ev(W, 'drown', { x: w.x, z: w.z, w: w.k }); W.works.splice(i, 1); } } for (const h of W.homes) h.A = null; }
 const clampI = (v, a, b) => Math.max(a, Math.min(b, v | 0));
 function letGo(W, a, fear) { a.ld = -1; a.st = 'wild'; a.h = 0; a.think = fear ? 5 : 1.2; if (fear) flee(W, a, fear, 22); else { a.tx = a.x; a.tz = a.z; } }
 function flee(W, a, from, d) { let x = a.x - from.x, z = a.z - from.z; const l = Math.sqrt(x * x + z * z) || 1; a.tx = TWL.clamp(a.x + x / l * d, 18, TWL.SIZE - 18); a.tz = TWL.clamp(a.z + z / l * d, 18, TWL.SIZE - 18); a.run = 3; }
@@ -151,25 +183,47 @@ function doClap(W, k) {
 }
 
 /* ---- animals ---- */
-function pick(W) { const s = season(W); let T = 0; const w = KK.map((k) => { let v = KINDS[k].w; if (s === 0 && (k === 'rabbit' || k === 'deer')) v *= 1.4; if (W.day > 3 && 'fox heron otter bear wolf'.includes(k)) v *= 1.5; const n = W.an.filter((a) => a.k === k && a.st !== 'home').length; v /= 1 + n * .6; T += v; return v; }); let q = W.R() * T; for (let i = 0; i < KK.length; i++) { q -= w[i]; if (q <= 0) return KK[i]; } return 'rabbit'; }
+const wetK = (k) => KINDS[k].way === 3 || k === 'beaver' || k === 'crocodile' || k === 'hippo' || k === 'floatle';
+function pick(W) { const s = season(W); let T = 0; const w = KK.map((k) => { let v = KINDS[k].w; if (s === 0 && (k === 'rabbit' || k === 'deer')) v *= 4; if (W.hot && W.hot.has(k)) v *= 4; if (W.day < W.days * .25 && KINDS[k].pts > 5) v *= .3; const n = W.an.filter((a) => a.k === k && a.st !== 'home').length; v /= 1 + n * .6; T += v; return v; }); let q = W.R() * T; for (let i = 0; i < KK.length; i++) { q -= w[i]; if (q <= 0) return KK[i]; } return 'rabbit'; }
 function spawn(W, kind, any, at) {
   const L = W.L, R = W.R; let x, z;
   if (at) { x = at.x; z = at.z; } else for (let i = 0; i < 40; i++) {
-    if (kind === 'beaver' || kind === 'otter') { const S = L.streams[1 + (R() * (L.streams.length - 1)) | 0], p = S.pts[(R() * S.pts.length) | 0]; x = p.x; z = p.z; } else { x = 20 + R() * (TWL.SIZE - 40); z = 20 + R() * (TWL.SIZE - 40); }
-    if (L.edge(x, z) > 17 && (kind === 'beaver' || kind === 'otter' || L.open(x, z)) && !homeAt(W, x, z) && (any || W.k.every((k) => (k.x - x) ** 2 + (k.z - z) ** 2 > 500))) break;
+    if (wetK(kind)) { const S = L.streams[(R() * L.streams.length) | 0], p = S.pts[(R() * S.pts.length) | 0]; x = p.x; z = p.z; } else { x = 20 + R() * (TWL.SIZE - 40); z = 20 + R() * (TWL.SIZE - 40); }
+    if (L.edge(x, z) > 17 && (wetK(kind) || L.open(x, z)) && !homeAt(W, x, z) && (any || W.k.every((k) => (k.x - x) ** 2 + (k.z - z) ** 2 > 500))) break;
   }
-  const a = { id: W.nid++, k: kind, x, z, dir: R() * 6.28, st: 'wild', h: 0, goal: 0, ld: -1, tx: x, tz: z, think: R() * 3, un: 0, sad: 0, run: 0, born: W.t, was: -1 };
+  const a = { id: W.nid++, k: kind, x, z, dir: R() * 6.28, st: 'wild', h: 0, goal: 0, ld: -1, tx: x, tz: z, think: R() * 3, un: 0, sad: 0, run: 0, born: W.t, was: -1, el: 0, baby: 0 };
   W.an.push(a); return a;
 }
+/* every few seconds a creature hears about each lantern: one that would be happy there comes to stay, one that nearly would comes to look */
+function arrivals(W) {
+  if (W.noWild) return; W.hot = W.hot || new Set(); if (Math.round(W.t / DT) % 100 === 0) W.hot.clear(); const late = W.dayT > 34 || W.holdDay;
+  for (const h of W.homes) {
+    if (h.nx == null) h.nx = W.t + 5; if (W.t < h.nx) continue; h.nx = W.t + 9 + W.R() * 5; if (W.an.length >= CROWD) continue; const k = W.k[h.k], A = h.A || (h.A = allocate(W, h)); if (A.left.room < 1) continue; const on = W.an.filter((a) => a.goal === h.id && a.st !== 'hunt').length; if (on >= 3) continue;
+    let T = 0, V = 0; const fit = [], look = [];
+    for (const q of KK) { const K = KINDS[q]; if (K.rare || (K.night && !late)) continue; const m = missing(W, h, q); let w = 1 + K.pts * .25; if (k.pin === q) w *= 5; if (!(k.seen || {})[q]) w *= 1.8; const same = W.an.filter((a) => a.k === q && (a.h === h.id || a.goal === h.id)).length; if (same >= (K.pts < 3 ? 3 : 2) && k.pin !== q) continue; w /= 1 + same * 1.5;
+      if (!m.length) { fit.push([q, w]); T += w; W.hot.add(q); } else if (m.length <= 2 && m.length < Object.keys(K.want).length + 1) { let near = 0; for (const x of m) near += Math.min(1, x.have / x.need); near += Object.keys(K.want).length - m.length; if (near > .45) { w *= near; look.push([q, w, m]); V += w; } } }
+    const roll = (L, S) => { let r = W.R() * S; for (const e of L) { r -= e[1]; if (r <= 0) return e; } return L[L.length - 1]; };
+    const go = fit.length && W.R() < (look.length ? .72 : 1) ? roll(fit, T) : null, vi = go ? null : look.length && W.an.filter((a) => a.st === 'visit' && a.goal === h.id).length < 2 ? roll(look, V) : null, e = go || vi; if (!e) continue;
+    let p = null; for (let i = 0; i < 24 && !p; i++) { const a = W.R() * 6.283, r = HOME_R[h.lv] + 10 + W.R() * 8, x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r; if (W.L.edge(x, z) > 16 && W.L.slope(x, z) < .9) p = { x, z }; } if (!p) continue;
+    const a = spawn(W, e[0], true, p); a.goal = h.id; a.st = go ? 'go' : 'visit'; a.think = go ? 1 : 0; a.vis = 32; if (vi) { a.miss = [e[2][0].n]; ev(W, 'visit', { k: h.k, a: a.k, x: a.x, z: a.z, m: e[2][0].n }); }
+  }
+}
+/* two happy parents and room for a third: a young one */
+function nests(W) { if (W.an.length >= CROWD) return; for (const h of W.homes) { if (W.t < (h.nb || 0) || W.R() > .3) continue; const A = h.A; if (!A) continue; const c = {}; for (const a of A.res) if (!a.sad && !(a.baby > 0)) c[a.k] = (c[a.k] || 0) + 1; const can = Object.keys(c).filter((q) => c[q] > 1 && A.res.filter((a) => a.k === q).length < (KINDS[q].pts < 3 ? 5 : 4) && !KINDS[q].rare && fits(W, h, q)); if (!can.length) continue; const q = can[(W.R() * can.length) | 0], par = A.res.find((a) => a.k === q); h.nb = W.t + 34; const b = spawn(W, q, true, { x: par.x + .6, z: par.z + .6 }); b.baby = YOUNG; b.st = 'home'; b.h = h.id; b.was = h.k; h.A = null; const k = W.k[h.k]; k.pts += 2; k.stats.first += 2; k.stats.young = (k.stats.young || 0) + 1; ev(W, 'baby', { k: h.k, a: q, x: b.x, z: b.z, id: b.id }); } }
 function settle(W, a, h, led) {
-  a.st = 'home'; a.h = h.id; a.goal = 0; a.ld = -1; a.un = 0; a.think = 0; h.A = null; h.last = W.t; const k = W.k[h.k];
+  a.st = 'home'; a.h = h.id; a.goal = 0; a.ld = -1; a.un = 0; a.think = 0; a.miss = null; h.A = null; h.last = W.t; const k = W.k[h.k];
   let bonus = 0; if (led) { k.led++; bonus = 2; if (a.was >= 0 && a.was !== h.k) { k.stats.stolen++; bonus = 5; } k.pts += bonus; k.stats.lead = (k.stats.lead || 0) + bonus; }
   const first = !W.an.some((b) => b !== a && b.k === a.k && b.st === 'home' && byId(W.homes, b.h) && byId(W.homes, b.h).k === h.k) && !(k.seen || (k.seen = {}))[a.k];
   if (first) { k.seen[a.k] = 1; k.pts += 3; k.stats.first += 3; }
-  a.was = h.k; ev(W, 'settle', { k: h.k, a: a.k, x: a.x, z: a.z, led: led ? 1 : 0, first: first ? 1 : 0, p: bonus + (first ? 3 : 0) });
+  a.was = h.k; ev(W, 'settle', { k: h.k, a: a.k, x: a.x, z: a.z, led: led ? 1 : 0, id: a.id, first: first ? 1 : 0, p: bonus + (first ? 3 : 0) });
 }
-function leave(W, a, why) { const h = byId(W.homes, a.h); if (h) { h.A = null; ev(W, 'leave', { k: h.k, a: a.k, x: a.x, z: a.z, why }); } a.st = 'wild'; a.h = 0; a.goal = 0; a.un = 0; a.think = 5; a.tx = a.x + (W.R() - .5) * 30; a.tz = a.z + (W.R() - .5) * 30; }
+function leave(W, a, why) { const h = byId(W.homes, a.h); if (h) { h.A = null; ev(W, 'leave', { k: h.k, a: a.k, x: a.x, z: a.z, why }); } a.st = 'wild'; a.h = 0; a.goal = 0; a.un = 0; a.think = 5; a.tx = a.x + (W.R() - .5) * 30; a.tz = a.z + (W.R() - .5) * 30; a.miss = null; }
+/* a spot in this home's water for swimmers and paddlers, or null */
+function wetSpot(W, h) { const G = habitat(W, h), c = G.wet, p = pondOf(W, h); let q; if (c.length && (!p || W.R() < c.length / (c.length + p.f.cells.length))) q = c[(W.R() * c.length) | 0]; else if (p) q = p.f.cells[(W.R() * p.f.cells.length) | 0]; else return null; return [(q % TWL.N) * TWL.CELL, ((q / TWL.N) | 0) * TWL.CELL]; }
+function streamSpot(W, a) { let b = null, bd = 1e9; for (const S of W.L.streams) for (const p of S.pts) { const d = Math.abs(p.x - a.x) + Math.abs(p.z - a.z) + W.R() * 30; if (d < bd && W.L.edge(p.x, p.z) > 15) { bd = d; b = p; } } return b; }
+const PADDLE = new Set(['heron', 'beaver', 'floatle', 'hippo', 'walrus', 'crocodile', 'capybara', 'croakus', 'umbrelly', 'dragonskim', 'waddlecap', 'mudhorn', 'moose', 'newtlet', 'reefclaw', 'bogling', 'squiggle']);
 function stepAnimal(W, a) {
+  if (a.baby > 0) { a.baby -= DT; if (a.baby <= 0) { a.baby = 0; ev(W, 'grownup', { a: a.k, x: a.x, z: a.z, k: (byId(W.homes, a.h) || { k: -1 }).k }); } }
   const L = W.L, R = W.R, K = KINDS[a.k]; let sp = K.sp * .28; a.think -= DT; if (a.run > 0) { a.run -= DT; sp = K.sp * 1.5; }
   if (a.ld >= 0) { const k = W.k[a.ld]; const idx = W.an.filter((b) => b.ld === a.ld && b.id < a.id).length, d = dist(a, k), gap = 2.2 + idx * 1.5; if (d > 30) letGo(W, a); else { a.tx = k.x; a.tz = k.z; sp = d > gap ? Math.min(SPEED * 1.12, d * 2.2) : 0; } }
   else if (a.st === 'wild') {
@@ -178,18 +232,22 @@ function stepAnimal(W, a) {
       let best = null, bs = -1e9; if (W.t - a.born > 4) for (const h of W.homes) { const d = dist(a, h); if (d > 62 + 10 * h.lv) continue; if (!fits(W, h, a.k)) continue; const s = 14 * h.lv - d * .5 + R() * 8 - (h.k === a.was ? 6 : 0); if (s > bs) { bs = s; best = h; } }
       if (best) { a.st = 'go'; a.goal = best.id; }
       else if (a.k === 'stag') { a.tx = 40 + R() * 144; a.tz = 40 + R() * 144; a.think = 9; }
-      else for (let i = 0; i < 6; i++) { const x = a.x + (R() - .5) * 26, z = a.z + (R() - .5) * 26; if (L.edge(x, z) > 17 && L.slope(x, z) < .7) { a.tx = x; a.tz = z; break; } }
+      else if (wetK(a.k)) { const p = streamSpot(W, a); if (p) { a.tx = p.x; a.tz = p.z; a.think += 2; } }
+      else for (let i = 0; i < 6; i++) { const x = a.x + (R() - .5) * 26, z = a.z + (R() - .5) * 26; if (L.edge(x, z) > 17 && L.slope(x, z) < .7 && L.poolAt(x, z) == null) { a.tx = x; a.tz = z; break; } }
     }
     if (a.k === 'stag') sp = K.sp * .5;
     for (const k of W.k) if (!a.run && dist(k, a) < (a.k === 'stag' ? 7 : 3.5) && k.mv && k.luring !== a.id) flee(W, a, k, 9);
   } else if (a.st === 'go') {
     const h = byId(W.homes, a.goal); if (!h || (a.think <= 0 && !fits(W, h, a.k))) { a.st = 'wild'; a.think = 1; a.goal = 0; }
     else { if (a.think <= 0) a.think = 1; a.tx = h.x; a.tz = h.z; sp = K.sp * .62; if (dist(a, h) < HOME_R[h.lv] * .72) { if (fits(W, h, a.k)) settle(W, a, h, 0); else { a.st = 'wild'; a.think = 3; } } }
+  } else if (a.st === 'visit') {
+    const h = byId(W.homes, a.goal); a.vis -= DT; if (!h || a.vis <= 0) { a.st = 'wild'; a.goal = 0; a.miss = null; a.born = W.t - 150; a.think = 0; }
+    else { const d = dist(a, h); if (d > HOME_R[h.lv] * .75 && a.vis > 6) { a.tx = h.x; a.tz = h.z; sp = K.sp * .7; } else if (a.think <= 0) { a.think = 2.5 + R() * 2; const m = missing(W, h, a.k); if (!m.length) settle(W, a, h, 0); else { a.miss = [m[0].n]; const q = (K.way === 3 || PADDLE.has(a.k)) && wetSpot(W, h); if (q) { a.tx = q[0]; a.tz = q[1]; } else { a.tx = h.x + (R() - .5) * 14; a.tz = h.z + (R() - .5) * 14; } } } }
   } else if (a.st === 'hunt') {
     const t = byId(W.an, a.goal); if (!t || t.st !== 'home') { a.st = 'home'; a.goal = 0; } else { a.tx = t.x; a.tz = t.z; sp = K.sp * .62; if (dist(a, t) < 1.8) { const h = byId(W.homes, t.h); ev(W, 'hunt', { k: h.k, a: t.k, x: t.x, z: t.z }); W.k[h.k].stats.lost++; leave(W, t, 'wolf'); flee(W, t, a, 26); t.think = 7; a.st = 'home'; a.goal = 0; } }
   } else if (a.st === 'home') {
     const h = byId(W.homes, a.h); if (!h) { a.st = 'wild'; a.h = 0; }
-    else { const p = 'heron otter beaver'.includes(a.k) ? pondOf(W, h) : null; if (a.think <= 0) { a.think = 2 + R() * 4; const r = HOME_R[h.lv] * .8; if (p && R() < .85) { const c = p.f.cells[(R() * p.f.cells.length) | 0]; a.tx = (c % TWL.N) * TWL.CELL; a.tz = ((c / TWL.N) | 0) * TWL.CELL; } else { a.tx = h.x + (R() - .5) * 2 * r * .7; a.tz = h.z + (R() - .5) * 2 * r * .7; } } if (dist(a, h) > HOME_R[h.lv] + 4) sp = K.sp; if (a.sad) sp *= .5; }
+    else { if (a.think <= 0) { a.think = 2.4 + R() * 4.5; const r = HOME_R[h.lv] * .8, q = K.way === 3 || (PADDLE.has(a.k) && R() < .6) ? wetSpot(W, h) : null; if (q) { a.tx = q[0]; a.tz = q[1]; } else for (let i = 0; i < 6; i++) { a.tx = h.x + (R() - .5) * 2 * r * .75; a.tz = h.z + (R() - .5) * 2 * r * .75; if (K.way === 2 || L.poolAt(a.tx, a.tz) == null) break; } } if (dist(a, h) > HOME_R[h.lv] + 4) sp = K.sp; if (a.sad) sp *= .5; }
   }
   const lured = W.k.some((k) => k.luring === a.id); if (lured) sp = 0;
   const dx = a.tx - a.x, dz = a.tz - a.z, d = Math.sqrt(dx * dx + dz * dz); a.mv = 0;
@@ -252,17 +310,17 @@ function moveKeeper(W, k, x, z, dt) {
   const nx = k.x + x * sp * dt, nz = k.z + z * sp * dt, up = (L.at(nx, nz) - L.at(k.x, k.z)) / (sp * m * dt); if (up > .45) sp *= Math.max(.12, 1 - (up - .45) * 1.1);
   k.x = TWL.clamp(k.x + x * sp * dt, 9, TWL.SIZE - 9); k.z = TWL.clamp(k.z + z * sp * dt, 9, TWL.SIZE - 9); k.dir = Math.atan2(x, z); k.mv = 1;
 }
-function income(W, k) { let g = 0; for (const a of W.an) if (a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); if (h && h.k === k.i) g += .009 + .008 * Math.min(6, KINDS[a.k].pts); } return g * (has(k, 'glow') ? 1.25 : 1) + .1; }
+function income(W, k) { let g = 0; for (const a of W.an) if (a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); if (h && h.k === k.i) g += .009 + .008 * Math.min(6, KINDS[a.k].pts) + (a.el ? .012 : 0); } return g * (has(k, 'glow') ? 1.25 : 1) + .1; }
 function leaders(W) {
   const v = { land: [], kinds: [], pond: [], lead: [], roam: [] };
-  for (const k of W.k) { const hs = W.homes.filter((h) => h.k === k.i), ids = new Set(hs.map((h) => h.id)), an = W.an.filter((a) => a.st === 'home' && ids.has(a.h)); v.land.push(hs.reduce((s, h) => s + Math.round(HOME_R[h.lv] ** 2 * 3.1416), 0)); v.kinds.push(new Set(an.map((a) => a.k)).size); v.pond.push(W.ponds.reduce((m, p) => p.keep && ids.has(p.h) ? Math.max(m, Math.round(p.f.area)) : m, 0)); v.lead.push(k.led); v.roam.push(k.nfound); }
+  for (const k of W.k) { const hs = W.homes.filter((h) => h.k === k.i), ids = new Set(hs.map((h) => h.id)), an = W.an.filter((a) => a.st === 'home' && ids.has(a.h)); v.land.push(hs.reduce((s, h) => s + Math.round(HOME_R[h.lv] ** 2 * 3.1416), 0)); v.kinds.push(new Set(an.map((a) => a.k)).size); v.pond.push(hs.reduce((m, h) => Math.max(m, water(W, h)), 0)); v.lead.push(k.led); v.roam.push(k.nfound); }
   const T = {}; for (const t of TK) { const m = Math.max(...v[t]), w = v[t].filter((q) => q === m).length; T[t] = { v: v[t], k: m > 0 && w === 1 ? v[t].indexOf(m) : -1 }; } return T;
 }
 function dusk(W) {
-  const pay = W.k.map(() => 0); for (const a of W.an) if (a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); if (h) pay[h.k] += KINDS[a.k].pts * (season(W) === 3 ? 2 : 1); }
+  const pay = W.k.map(() => 0); for (const a of W.an) if (a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); if (h && !(a.baby > 0)) pay[h.k] += (KINDS[a.k].pts + (a.el ? 2 : 0)) * (season(W) === 3 ? 2 : 1); }
   W.k.forEach((k, i) => { k.pts += pay[i]; k.stats.dusk = (k.stats.dusk || 0) + pay[i]; k.hist.push(k.pts); }); ev(W, 'dusk', { pay, day: W.day });
   // wolves go hunting where nobody stands guard
-  for (const a of W.an) if (a.k === 'wolf' && a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); let b = null, bd = 75; for (const t of W.an) if (t.st === 'home' && (t.k === 'rabbit' || t.k === 'deer')) { const o = byId(W.homes, t.h); if (!o || o.k === h.k || o.lv >= 3 || W.an.some((g) => g.h === o.id && (g.k === 'bear' || g.k === 'wolf'))) continue; const d = dist(t, a); if (d < bd) { bd = d; b = t; } } if (b) { a.st = 'hunt'; a.goal = b.id; ev(W, 'howl', { k: byId(W.homes, b.h).k, by: h.k, x: a.x, z: a.z }); } }
+  for (const a of W.an) if (a.k === 'wolf' && a.st === 'home' && !a.sad) { const h = byId(W.homes, a.h); let b = null, bd = 75; for (const t of W.an) if (t.st === 'home' && KINDS[t.k].pts <= 2 && KINDS[t.k].way <= 1) { const o = byId(W.homes, t.h); if (!o || o.k === h.k || o.lv >= 3 || W.an.some((g) => g.h === o.id && KINDS[g.k].guard)) continue; const d = dist(t, a); if (d < bd) { bd = d; b = t; } } if (b) { a.st = 'hunt'; a.goal = b.id; ev(W, 'howl', { k: byId(W.homes, b.h).k, by: h.k, x: a.x, z: a.z }); } }
 }
 function nextDay(W) {
   const s0 = season(W); W.day++; const end = W.day >= W.days, s1 = end ? -1 : season(W);
@@ -283,18 +341,19 @@ function step(W) {
   if (n % 5 === 0) {
     stepDams(W); for (const k of W.k) k.glow = Math.min(999, k.glow + income(W, k) * .5);
     for (const h of W.homes) { const A = h.A = allocate(W, h); let c = A.cold, any = 0;
-      for (const a of A.res.slice().reverse()) { let why = 0; if (A.unmet.has(a)) { why = 1; a.un += .5; if (a.un > 18) { leave(W, a, 'want'); continue; } } else a.un = Math.max(0, a.un - 1); if (!why && s === 1 && !A.s.water) why = 2; if (!why && s === 3 && c > 0) { why = 3; c--; } a.sad = why; a.miss = A.unmet.get(a) || null; any++; }
+      for (const a of A.res.slice().reverse()) { let why = 0; if (A.unmet.has(a)) { why = 1; a.un += .5; if (a.un > 18) { leave(W, a, 'want'); continue; } } else a.un = Math.max(0, a.un - 1); if (!why && s === 1 && !A.s.water && !camel(a.k)) why = 2; if (!why && s === 3 && c > 0 && !hardy(a.k)) { why = 3; c--; } a.sad = why; a.miss = A.unmet.get(a) || null; any++; }
       h.n = any; if (any) h.last = W.t;
       // an empty home is anybody's
-      let by = -1; for (const k of W.k) if (dist(k, h) < 4.5) { if (k.i === h.k) { by = -2; break; } by = k.i; } if (!any && by >= 0 && W.t - h.born > 20) { h.by = by; h.take += .5 / 6; if (h.take >= 1) { ev(W, 'claim', { k: by, from: h.k, x: h.x, z: h.z }); h.k = by; h.take = 0; h.by = -1; h.born = W.t; } } else h.take = Math.max(0, h.take - .1);
+      let by = -1; for (const k of W.k) if (dist(k, h) < 4.5) { if (k.i === h.k) { by = -2; break; } by = k.i; } if (!any && by >= 0 && W.t - h.born > 20 && !W.free) { h.by = by; h.take += .5 / 6; if (h.take >= 1) { ev(W, 'claim', { k: by, from: h.k, x: h.x, z: h.z }); h.k = by; h.take = 0; h.by = -1; h.born = W.t; } } else h.take = Math.max(0, h.take - .1);
     }
-    if (n % 30 === 0 && !W.noWild) { const wild = W.an.filter((a) => a.st !== 'home').length; if (wild < (s === 0 ? 16 : 13)) spawn(W, pick(W)); for (let i = W.an.length - 1; i >= 0; i--) { const a = W.an[i]; if (a.st === 'wild' && a.k !== 'stag' && W.t - a.born > 170 && W.k.every((k) => dist(k, a) > 42)) { W.an.splice(i, 1); break; } } }
+    arrivals(W); if (n % 30 === 0) nests(W);
+    if (n % 30 === 0 && !W.noWild) { const wild = W.an.filter((a) => a.st === 'wild').length; if (wild < (s === 0 ? 15 : 13) && W.an.length < CROWD) spawn(W, pick(W)); for (let i = W.an.length - 1; i >= 0; i--) { const a = W.an[i]; if (a.st === 'wild' && a.k !== 'stag' && W.t - a.born > 170 && W.k.every((k) => dist(k, a) > 42)) { W.an.splice(i, 1); break; } } }
   }
   if (!W.holdDay) { if (!W.dusked && W.dayT >= DAY - 9) { W.dusked = 1; dusk(W); } if (W.dayT >= DAY) { W.dayT = 0; W.dusked = 0; nextDay(W); } }
 }
 /* final order: points, then animals living with you, then led home */
 function standings(W) { const n = (k) => W.an.filter((a) => a.st === 'home' && (byId(W.homes, a.h) || {}).k === k.i).length; return W.k.slice().sort((a, b) => b.pts - a.pts || n(b) - n(a) || b.led - a.led || a.i - b.i); }
-const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, pondRoom, settle, leave,
+const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, settle, leave, habitat, canSculpt, growErr, giftsFor, GIFT, arrivals, mineOf, TOOLS, ROOM, YOUNG, ELEM, EK, CROWD,
   DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, DREAMS, DK, dreamN, offerDreams, damFor, TITLES, TK, TITLE_PTS, COLORS, NAMES };
 root.TWSim = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

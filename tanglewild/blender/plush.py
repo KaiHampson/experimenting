@@ -18,17 +18,17 @@ def back(z, e=.04): return lambda P, N: ss(z - e, z + e, P[:, 2])
 def plump(name, col, L=.7, D=.4, W=.2, leg=.15, lr=.075, rump=1., mid=1., chest=1., arch=0., slope=0., mat='fur', hoof=None, sock=None, stance=.62, foot=1.18, top=1.5, belly=None, k=.5, splay=0, lf=1., hfoot=1., hy=None, fy=None, thigh=1.):
     """L length, D depth, W half width, leg = daylight under the belly, lr = leg radius, slope = shoulders higher than hips"""
     b = Beast(name, col, col, mat, D * .1); b.uz = (-3, -2); b.floor = lr * 9; zc = leg + D * .5; r = min(W, D * .5) * .92; e = L * .5 - r * .8; hz, fz = zc - D * .12 - slope * .5, zc - D * .12 + slope * .5
-    hy = e + r * .25 - lr * .3 if hy is None else hy; fy = -e - r * .12 if fy is None else fy; X = W * stance + splay; b.D, b.W, b.L, b.leg, b.lr, b.zc, b.K = D, W, L, leg, lr, zc, k; b.hy, b.sy = hy, fy
+    hy = e + r * .25 - lr * .3 if hy is None else hy; fy = -e - r * .12 if fy is None else fy; X = W * stance + splay; b.D, b.W, b.L, b.leg, b.lr, b.zc, b.K = D, W, L, leg, lr, zc, k; b.hy, b.sy = hy, fy; b.footy = {}
     b.bone('hips', 'root', (0, e, zc - slope * .4)).bone('spine', 'hips', (0, e * .3, zc)).bone('chest', 'spine', (0, -e * .55, zc + slope * .4))
     S = lambda y, q, dz: ((0, y, zc + dz), (W * q, D * .5 * q)); st = [S(e, rump * .96, -slope * .5), S(e * .45, (rump + mid) * .5, -slope * .2 + arch * .7), S(-e * .1, mid, arch), S(-e * .55, (mid + chest) * .51, slope * .2 + arch * .7), S(-e, chest * .98, slope * .5)]
     b.limb(['hips', 'hips', 'spine', 'chest', 'chest'], [s[0] for s in st], [s[1] for s in st], n=21, k=.02)
     J = {}
     for c, y, z, g in (('HL', hy, hz, 1), ('FL', fy, fz, -1)):
-        h = z; p = [A(X, y, z), A(X * 1.03, y - g * .05 * h, z * .64), A(X * 1.02, y + g * .045 * h, z * .36), A(X * 1.02, y, z * .12)]; J[c] = p
+        h = z; q_ = min(1, max(0, (leg / b.lr - 3.) / 2.2)) * (1 if c == 'HL' else .35); p = [A(X, y, z), A(X * 1.03, y - g * (.05 + .05 * q_) * h, z * .64), A(X * 1.02, y + g * (.045 + .085 * q_) * h, z * (.36 + .02 * q_)), A(X * 1.02, y + g * .03 * q_ * h, z * .12)]; J[c] = p
         if c == 'FL': b.bone('FL0L', 'chest', (X * .7, y, z * 1.12), 1)
         for i in range(4): b.bone('%s%dL' % (c, i + 1), '%s%dL' % (c, i) if i else ('hips' if c == 'HL' else 'FL0L'), p[i], 1)
-        lr = b.lr * (lf if c == 'FL' else 1); T = lr * top * (1.08 if c == 'HL' else 1) * thigh; kk = max(lr * k * 3.2, D * .16)
-        b.limb([c + '1L', c + '1L', c + '2L', c + '3L', c + '4L'], [A(X * .72, y, z + T * .7), A(X * .9, y, z), A(X * .98, y - g * lr * .12, z * .62), A(X, y + g * lr * .1, z * .32), A(X, y - lr * .12, lr * .7)], [(T * .62, T * .8), (T, T * 1.22), (lr * (1 + (top - 1) * .5), lr * (1.05 + (top - 1) * .7)), (lr * .96, lr), (lr * foot * .96, lr * foot * 1.08)], n=19, k=kk, both=True); q = hfoot if c == 'HL' else 1; b.ell(c + '4L', A(X, y - lr * (.14 + (q - 1) * .8), lr * .6), (lr * foot * .99, lr * foot * 1.12 * q, lr * .72), k=lr * .3, both=True)
+        b.footy[c] = y + g * .03 * q_ * h; lr = b.lr * (lf if c == 'FL' else 1); T = lr * top * (1.08 if c == 'HL' else 1) * thigh; kk = max(lr * k * 3.2, D * .16)
+        b.limb([c + '1L', c + '1L', c + '2L', c + '3L', c + '4L'], [A(X * .72, y, z + T * .7), A(X * .9, y, z), A(X * .98, y - g * (lr * .12 + .075 * q_ * h), z * .62), A(X, y + g * (lr * .1 + .105 * q_ * h), z * (.32 + .05 * q_)), A(X, y - lr * .12 + g * .03 * q_ * h, lr * .7)], [(T * .62, T * .8), (T, T * 1.22), (lr * (1 + (top - 1) * .5), lr * (1.05 + (top - 1) * .7)), (lr * (.96 - .14 * q_), lr * (1 - .08 * q_)), (lr * foot * .96, lr * foot * 1.08)], n=19, k=kk, both=True); q = hfoot if c == 'HL' else 1; b.ell(c + '4L', A(X, y + g * .03 * q_ * h - lr * (.14 + (q - 1) * .8), lr * .6), (lr * foot * .99, lr * foot * 1.12 * q, lr * .72), k=lr * .3, both=True)
     lr = b.lr
     if hoof: below(b, hoof if isinstance(hoof, str) else hoof[0], lr * (.95 if isinstance(hoof, str) else hoof[1]), lr * .05)
     if sock: (lambda c_, z_: b.paint(lambda P, N, K: mix(K, hx(c_), ss(z_ + lr * .12, z_ - lr * .12, P[:, 2]) * (np.abs(P[:, 0]) < X + lr * 2) * (np.abs(P[:, 1]) < e + r * 1.3))))(*sock)

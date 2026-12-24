@@ -1,5 +1,5 @@
 """Birds and the bat: fat bodies, thick wings of a few big feathers, stout legs on flat feet."""
-from solid import *
+from real import *
 C = {}
 def beast(f): C[f.__name__.rstrip('_')] = f; return f
 def tuft(b, n, L, w, col, tip=None, x=.12, back=.6, f=0., bone='head'): # crest feathers

@@ -1,5 +1,5 @@
 """Meadow and woodland."""
-from plush import *
+from real import *
 C = {}
 def beast(f): C[f.__name__.rstrip('_')] = f; return f
 CREAM = '#fbf0e2'
@@ -60,7 +60,7 @@ def caplet():
 def beaver():
     b = plump('beaver', '#7c4e2e', L=.58, D=.33, W=.19, leg=.05, lr=.055, rump=1.08, chest=.92, sock=('#4a2e1e', .06)); neck(b, (-.26, .34), .14, .13); noggin(b, .16, drop=.18, muz=.36, mw=.55, mh=.44, mcol='#b08458', er=.2, eye=(.68, .68, .36), iris='#4a2a16', cheek=1.15, nw=.42, nh=.32)
     ear(b, (.75, -.25, .62), (.8, -.1, 1), .32, .24, '#a87a58', 'round'); T = [(0, .24, .16), (0, .38, .1), (0, .56, .09), (0, .74, .1), (0, .8, .1)]; tail(b, T, [(.07, .055), (.11, .04), (.145, .034), (.12, .03), (.05, .024)], '#4e382c', n=3, k=.03, mat='scale'); finish(b)
-    p, n = b.hit(b.mouthat[0], b.dr(0, 1, -.42)); [b.ball('head', p + A(s * .021, .004, -.026), (.019, .012, .036), '#fff0c8', 'bone', 14) for s in (-1, 1)]; b.meta.update(gait='heavy', nod=.03, tail=.8); return b
+    b.meta.update(gait='heavy', nod=.03, tail=.8); return b
 @beast
 def otter():
     b = plump('otter', '#6e4a34', L=.7, D=.24, W=.125, leg=.055, lr=.046, rump=1.02, belly='#e8d2ae'); neck(b, (-.38, .33), .11, .105); noggin(b, .13, drop=.18, muz=.28, mw=.55, mh=.42, mcol='#ecd8b8', er=.23, eye=(.66, .7, .3), iris='#3a2414', cheek=1.15, wide=1.08, nw=.44, nh=.34)
