@@ -11,7 +11,7 @@ const STYLES = {
 };
 const ORDER = ['gardener', 'builder', 'hunter', 'wanderer'];
 /* skill: 0 easy, 1 normal, 2 hard. react: seconds before it notices; plan: how often it picks the good option */
-const SKILL = [{ react: 2.6, plan: .45, speed: .74, steal: .35 }, { react: 1.3, plan: .75, speed: .9, steal: .8 }, { react: .55, plan: .95, speed: 1, steal: 1.1 }];
+const SKILL = [{ react: 4, plan: .28, speed: .64, steal: .25 }, { react: 2.1, plan: .55, speed: .82, steal: .6 }, { react: .55, plan: .95, speed: 1, steal: 1.1 }];
 function goTo(k, x, z, B, near) { const dx = x - k.x, dz = z - k.z, d = Math.sqrt(dx * dx + dz * dz); if (d < (near || 1.2)) { k.ix = k.iz = 0; return true; } const s = B.sk.speed; k.ix = dx / d * s; k.iz = dz / d * s; return false; }
 const cost = (W, k, l) => l.reduce((s, n) => s + (S.WORKS[n] ? S.price(W, k, n) : 0), 0);
 /* what to plant at a home so that one more of this kind could live there; null if it can't be planned */

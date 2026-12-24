@@ -215,7 +215,7 @@ function stepDams(W) {
 /* ---- a tick ---- */
 function stepDream(W, k) {
   k.dt += DT; if (k.dt < 1) return; k.dt = 0; if (W.noDream) return;
-  if (!k.dream) { if (!k.doffer && (k.dw = (k.dw || 0) + 1) > 7 && W.homes.some((h) => h.k === k.i)) { k.dw = 0; offerDreams(W, k); } return; }
+  if (!k.dream) { if (!k.doffer && W.an.some((a) => a.st === 'home' && (byId(W.homes, a.h) || {}).k === k.i) && (k.dw = (k.dw || 0) + 1) > 5) { k.dw = 0; offerDreams(W, k); } return; }
   k.dn = dreamN(W, k, k.dream); if (k.dn >= DREAMS[k.dream].need) { const D = DREAMS[k.dream]; k.pts += D.pts; k.stats.dream = (k.stats.dream || 0) + D.pts; k.stats.dreams = (k.stats.dreams || 0) + 1; ev(W, 'dreamt', { k: k.i, d: k.dream, p: D.pts, x: k.x, z: k.z }); k.dreamt.push(k.dream); k.dream = null; k.dw = 0; }
 }
 function stepKeeper(W, k) {

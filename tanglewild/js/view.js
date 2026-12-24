@@ -30,7 +30,7 @@ export function mat(kind) {
         vWN = normalize(mat3(modelMatrix) * normal);
       #endif`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec4 uEye; uniform float uSnow, uAut, uDry; varying vec3 vWN; varying float vSeed;').replace('#include <color_fragment>', `#include <color_fragment>
-      ${cut ? 'if (vViewPosition.z < uEye.z - 1.6) { float ed = distance(gl_FragCoord.xy, uEye.xy) / uEye.w; float kp = smoothstep(.55, 1., ed); if (kp < 1. && fract(52.98 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) > kp + .12) discard; }' : ''}
+      ${cut ? 'if (vViewPosition.z < uEye.z - .4) { float ed = distance(gl_FragCoord.xy, uEye.xy) / uEye.w; float kp = smoothstep(.55, 1., ed); if (kp < 1. && fract(52.98 * fract(dot(floor(gl_FragCoord.xy), vec2(.06711056, .00583715)))) > kp + .12) discard; }' : ''}
       ${leaf ? `vec3 fall = mix(vec3(.86,.33,.05), vec3(.93,.60,.08), vSeed); fall = mix(fall, vec3(.62,.10,.05), step(.78, vSeed)); float lum = dot(diffuseColor.rgb, vec3(.3,.6,.1));
       diffuseColor.rgb = mix(diffuseColor.rgb, fall * (lum * 2.6 + .12), uAut * ${kind === 'leafpine' ? '.08' : '.86'}); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22,1.05,.66), uDry * .5);` : ''}
       ${kind === 'glow' || kind === 'plain' ? '' : 'diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.86,.92,1.), uSnow * smoothstep(.35, .8, vWN.y) * .92);'}`)
