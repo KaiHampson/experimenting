@@ -56,7 +56,7 @@ export function beastMat() {
   if (std) return std; const m = std = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
   m.onBeforeCompile = (s) => { s.uniforms.bT = T0; s.uniforms.bN = NIGHT; s.uniforms.bB = BONES; if (!COAT.value) COAT.value = coat(); s.uniforms.bC = COAT; s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + HEAD).replace('#include <beginnormal_vertex>', 'vec3 objectNormal = normal; vec3 bp = position; beast(bp, objectNormal);').replace('#include <begin_vertex>', 'vec3 transformed = bp;');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG).replace('#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb *= 1. + coat();`).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+      diffuseColor.rgb *= 1. + coat() * .5;`).replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
       { vec3 fN = normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))); if (dot(fN, normal) < 0.) fN = -fN; normal = normalize(mix(normal, fN, .0)); }`).replace('#include <opaque_fragment>', `
       outgoingLight += diffuseColor.rgb * pow(1. - abs(dot(normal, normalize(vViewPosition))), 3.) * .22 * (1. - .7 * bN);
       if (vG > .01) outgoingLight = mix(outgoingLight, diffuseColor.rgb * (1.02 + 1.1 * bN) * (.92 + .08 * sin(bT * 2.1 + vSeed * 9.)), vG);
