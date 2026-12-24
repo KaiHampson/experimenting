@@ -49,10 +49,16 @@ class Fauna(Beast):
         p = A(*p); q = lambda x, y, z: p + A(x, -y, z); lo = -p[2]
         for a, b in ((-w, -w * .06), (w * .06, w)): s.loft([[q(a, -L * .5, lo), q(b, -L * .5, lo), q(b, L * .75, lo), q(a, L * .62, lo)], [q(a * .85, -L * .4, lo + h), q(b * .85, -L * .4, lo + h), q(b * .85, L * .22, lo + h), q(a * .85, L * .18, lo + h)]], [bone, bone], lambda i, j: col, both=both)
     # ------------------------------------------------ head
-    def head(s, c, R, drop, st, col, lip=3, jawfrom=3, jbone=(.4, -.35)):
+    def head(s, c, R, drop, st, col, jawfrom=4, jbone=(.4, -.35), lip='#7a4a42', gap=.03, over=0, soft=.95, curl=.07):
         """st = stations from the back of the skull to the nose: (forward, top, (x, u) x 5, bottom) in units of R; rows: 0 crown, 1 temple, 2 cheek, 3 lips, 4 jaw, 5 chin"""
-        c = A(*c); cs, sn = math.cos(drop), math.sin(drop); F, U = A(0, -cs, -sn), A(0, -sn, cs); s.F, s.U, s.hc, s.R = F, U, c, R; at = s.at = lambda x, f, u: c + A(x * R, 0, 0) + F * f * R + U * u * R; s.bone('jaw', 'head', at(0, *jbone)); G, W = [], []; st = [(*q[:5], (q[4][0] * .4 + q[5][0] * .6, q[4][1] - .035), *q[6:]) for q in st]
-        for i, q in enumerate(st): h = [(0, q[1]), *q[2:7], (0, q[7])]; h = h + [(-x, u) for x, u in h[-2:0:-1]]; G.append([at(x, q[0], u) for x, u in h]); W += [{'jaw': 1} if i >= jawfrom and (j in (4, 5, 6, 7, 8)) else {'head': 1} for j in range(12)]
+        m = len(st); q_ = []
+        for i, q in enumerate(st):
+            k = soft if i < jawfrom - 1 else 1; g = 0 if i < jawfrom else gap * (.25 if i == jawfrom else 1); u = q[4][1] + (curl if i == jawfrom else curl * .3 if i == jawfrom + 1 else 0); q_.append((q[0], q[1], q[2], q[3], (q[4][0] * k, u), (q[4][0] * k * (1 - g * .6), u - g - (.002 if not g else 0)), q[6], q[7]))
+        a, z = q_[0], q_[-1]; q_[0] = (a[0], a[1], a[2], (a[3][0] * .92, a[3][1]), (a[4][0] * .74, a[4][1] + .06), (a[5][0] * .74, a[5][1] + .06), (a[6][0] * .8, a[6][1] + .16), a[7] + .16)
+        if not over: y = q_[-2]; q_[-2] = (*y[:5], (y[5][0] * .97, y[5][1]), (y[6][0] * .95, y[6][1] + .02), y[7] + .02); q_[-1] = (z[0], z[1], z[2], z[3], z[4], (z[4][0] * .96, z[4][1] - gap), (z[4][0] * .62, z[4][1] - gap - .07), z[4][1] - gap - .09) # a chin tucked under the nose
+        st = q_; col0 = col; col = lambda i, r: (lip if i >= jawfrom else col0(i, 2)) if r == 3 else col0(i, r); back = lambda i, j: over * (i - m + 3) / 2 if i >= m - 2 and 4 <= j <= 8 else 0
+        c = A(*c); cs, sn = math.cos(drop), math.sin(drop); F, U = A(0, -cs, -sn), A(0, -sn, cs); s.F, s.U, s.hc, s.R = F, U, c, R; at = s.at = lambda x, f, u: c + A(x * R, 0, 0) + F * f * R + U * u * R; s.bone('jaw', 'head', at(0, *jbone)); G, W = [], []
+        for i, q in enumerate(st): h = [(0, q[1]), *q[2:7], (0, q[7])]; h = h + [(-x, u) for x, u in h[-2:0:-1]]; G.append([at(x, q[0] - back(i, j), u) for j, (x, u) in enumerate(h)]); W += [{'jaw': 1} if i >= jawfrom and (j in (4, 5, 6, 7, 8)) else {'head': 1} for j in range(12)]
         row = lambda j: j if j < 6 else 11 - j; m, n = len(G), 12; v = np.concatenate(G); Fc, C = [], []
         for i in range(m - 1):
             for j in range(n): Fc.append((i * n + j, i * n + (j + 1) % n, (i + 1) * n + (j + 1) % n, (i + 1) * n + j)); C.append(col(i, row(j)))
@@ -60,17 +66,19 @@ class Fauna(Beast):
         return s.put(v, Fc, C, W, tag='head', bl=[[.95, .55, .0][i] if i < 3 else 0 for i in range(m) for _ in range(12)])
     def face(s, f, row, t): # a place on the skull: how far along, which row of panels, how far down the row; and the way it faces
         S = s.hst; i = max(k for k in range(len(S) - 1) if S[k][0] <= f); k = (f - S[i][0]) / (S[i + 1][0] - S[i][0]); g = lambda q: P2([(0, q[1]), *q[2:7], (0, q[7])]); a, b = g(S[i]), g(S[i + 1]); h = a + (b - a) * k; p = h[row] + (h[row + 1] - h[row]) * t; e = .05; pt = s.at(p[0], f, p[1]); d1 = s.at(*(lambda z: (z[0], S[i + 1][0], z[1]))(b[row] + (b[row + 1] - b[row]) * t)) - s.at(*(lambda z: (z[0], S[i][0], z[1]))(a[row] + (a[row + 1] - a[row]) * t)); d2 = s.at(h[row + 1][0], f, h[row + 1][1]) - s.at(h[row][0], f, h[row][1]); n = unit(np.cross(d1, d2)); return pt, n if n[0] > 0 else -n
-    def eyes(s, f, row, t, r, iris='#3f6b2a', lid='#d8601c', rim='#1d1719', slant=0., tall=1.25, pupil=.72, white=None, **k): # an upright oval: a ring of colour, a dark middle, one glint
-        r *= s.R; p, n = s.face(f, row, t); n = unit(n + s.F * .1); up_ = unit(s.U - n * (s.U @ n)); ax = unit(np.cross(n, up_)); ax = ax if ax @ s.F > 0 else -ax; ax, up_ = ax * math.cos(slant) - up_ * math.sin(slant), up_ * math.cos(slant) + ax * math.sin(slant)
+    def eyes(s, f, row, t, r, iris='#3f6b2a', lid='#d8601c', rim='#1d1719', slant=0., tall=1.25, pupil=.72, white=None, at=None, **k): # an upright oval: a ring of colour, a dark middle, one glint
+        r *= s.R; p, n = at or s.face(f, row, t); n = unit(n + s.F * (0 if at else .1)); up_ = unit(s.U - n * (s.U @ n)); ax = unit(np.cross(n, up_)); ax = ax if ax @ s.F > 0 else -ax; ax, up_ = ax * math.cos(slant) - up_ * math.sin(slant), up_ * math.cos(slant) + ax * math.sin(slant)
         def disc(a, o, col, c=(0, 0), k=14, glow=0, dome=0): q = np.linspace(0, math.tau, k, endpoint=False); s.put([p + n * o * r + ax * r * (c[0] + a * math.cos(z)) + up_ * r * tall * (c[1] + a * math.sin(z)) for z in q] + [p + n * (o + dome) * r + ax * r * c[0] + up_ * r * tall * c[1]], [(i, (i + 1) % k, k) for i in range(k)], [col] * k, [{'head': 1}] * (k + 1), 'eye', glow, True, 0)
         k = 14; q = np.linspace(0, math.tau, k, endpoint=False); s.put([p + n * o * r + ax * r * a * math.cos(z) + up_ * r * tall * a * math.sin(z) for a, o in ((1.12, -.25), (1.0, .14)) for z in q], [(i, (i + 1) % k, k + (i + 1) % k, k + i) for i in range(k)], [white or iris] * k, [{'head': 1}] * 2 * k, 'eye', both=True)
         disc(1.0, .14, white or iris, dome=.06); white and disc(.82, .2, iris, dome=.05); disc(pupil * (.86 if white else 1), .24, rim, dome=.05); disc(.2, .32, '#ffffff', (.3, .36), 8, 1)
         b = 'lidL'; s.bone(b, 'head', p - n * r * .9 + up_ * r * .2, True); s.meta['lidax'] = [round(float(q), 3) for q in (ax[0], ax[2], -ax[1])]; s.meta['lidopen'] = 1.0
         top = [p + n * r * .3 + ax * r * x + up_ * r * y * tall for x, y in ((1.05, .55), (.55, .95), (0, 1.08), (-.55, .95), (-1.05, .55))]; bk = [p - n * r * .25 + ax * r * x + up_ * r * y * tall for x, y in ((1.15, .95), (.6, 1.6), (0, 1.75), (-.6, 1.6), (-1.15, .95))]; s.put(top + bk, [(i, i + 1, 6 + i, 5 + i) for i in range(4)] + [(i + 1, i, 5 + i, 6 + i) for i in range(4)], [lid] * 8, [{b: 1}] * 10, both=True); return p, n
-    def ear(s, base, d, h, w, col, inner, back=None, face=(.35, 1, .1), tip=None, prof=((-.5, 0), (-.56, .34), (-.34, .7), (0, 1), (.34, .66), (.5, .3), (.42, 0)), deep=.3): # a cupped shell: rim, pale hollow, folded back
-        R = s.R; o = s.at(*base); dv = lambda q: A(q[0], 0, 0) + s.F * q[1] + s.U * q[2]; d = unit(dv(d)); fw = dv(face); fw = unit(fw - d * (fw @ d)); sd = unit(np.cross(d, fw)); sd = sd if sd[0] > 0 else -sd; s.bones_ear or (s.bone('earL', 'head', o, True)); s.bones_ear = 1; n = len(prof); pt = lambda k, off: [o + sd * a * k * w * R + d * (b * (k if b > .5 else 1) * h * R + (1 - k) * h * R * .12) + fw * off * R * (1 - b * .6) for a, b in prof]
-        rim, inn = pt(1, 0), pt(.74, -deep * w * .16); bk = [o - fw * w * R * deep * 1.25 + d * h * R * .02, o - fw * w * R * deep * .95 + d * h * R * .5]; v = rim + inn + bk; F = [(i, i + 1, n + i + 1, n + i) for i in range(n - 1)]; C = [col if not (tip and prof[i][1] + prof[i + 1][1] > 1.55) else tip for i in range(n - 1)]; mid = n + 3; F += [(n + i, n + i + 1, mid) for i in range(n - 1) if i not in (2, 3)] + [(n, mid, 2 * n - 1)]; C += [inner] * (len(F) - len(C)); B = back or col
-        F += [(1, 0, 2 * n), (2, 1, 2 * n, 2 * n + 1), (3, 2, 2 * n + 1), (4, 3, 2 * n + 1), (5, 4, 2 * n + 1, 2 * n), (6, 5, 2 * n)]; C += [B, B, tip or B, tip or B, B, B]; nr = np.cross(v[1] - v[0], v[n] - v[0]); F = F if nr @ fw > 0 else [list(q)[::-1] for q in F]; s.earo, s.eard, s.earh = o, d, h * R; return s.put(v, F, C, [{'earL': 1}] * len(v), both=True, tag='ear', hard=.35)
+    def ear(s, base, d, h, w, col, inner, shape='leaf', face=(.4, 1, .1), deep=.5, rim=.8, n=0):
+        R = s.R; o = s.at(*base); dv = lambda q: A(q[0], 0, 0) + s.F * q[1] + s.U * q[2]; d = unit(dv(d)); fw = dv(face); fw = unit(fw - d * (fw @ d)); sd = unit(np.cross(d, fw)); sd = sd if sd[0] > 0 else -sd; s.bones_ear or s.bone('earL', 'head', o, True); s.bones_ear = 1
+        S = {'leaf': ((-.12, .6), (.06, .82), (.22, .98), (.4, .98), (.58, .8), (.76, .52), (.9, .24), (1, .03)), 'round': ((-.15, .62), (.1, .86), (.3, 1.), (.52, 1.), (.72, .86), (.87, .6), (.96, .32), (1, .05))}[shape]; G = []
+        for t, k in S:
+            q = lambda x, y: o + sd * x * w * .5 * R * k + d * t * h * R + fw * R * w * .5 * (y * k + deep * .35 - .12 * t * t); a = np.linspace(0, math.pi, 7); b = np.linspace(math.pi, 0, 5); e = min(1, max(.35, (t + .2) * 2.2)) if t < .3 else 1; G.append([q(math.cos(z), -math.sin(z) * deep) for z in a] + [q(math.cos(z) * rim, -math.sin(z) * deep * .62 * e - .03) for z in b])
+        s.earo, s.eard, s.earh = o, d, h * R; return s.loft(G, ['earL'] * len(G), lambda i, j: inner if 7 <= j <= 10 and i < len(S) - 2 else col, both=True, tag='ear')
     bones_ear = 0
     def tuft(s, bone, p, d, L, w, col, side=(0, 1, 0), th=.35, both=True, tip=None): # one pointed lock: four long panels
         p, d = A(*p), unit(A(*d)); x = unit(P2(side) - d * (P2(side) @ d)); y = np.cross(d, x); m = p + d * L * .4; v = [p - d * w * .5 + x * w * .5, p - d * w * .5 + y * w * th, p - d * w * .5 - x * w * .5, p - d * w * .5 - y * w * th, m + x * w * .55, m + y * w * th * 1.1, m - x * w * .55, m - y * w * th * 1.1, p + d * L]; F = [(i, (i + 1) % 4, 4 + (i + 1) % 4, 4 + i) for i in range(4)] + [(4 + i, 4 + (i + 1) % 4, 8) for i in range(4)]; c = P2(v).mean(0); q = F[0]; n = np.cross(v[q[1]] - v[q[0]], v[q[2]] - v[q[0]]); F = F if n @ (v[q[0]] + v[q[2]] - 2 * c) > 0 else [f[::-1] for f in F]; return s.put(v, F, [col] * 4 + [tip or col] * 4, [{bone: 1}] * 9, both=both)
@@ -88,7 +96,7 @@ class Fauna(Beast):
         for i in range(m): s.bone('tail%d' % (i + 1), N[-1] if N else bone, curve(pts, m + 1)[i]); N.append('tail%d' % (i + 1))
         W = [];
         for i in range(k): t = i / (k - 1) * (m - 1); a = min(m - 1, int(t)); W.append({N[a]: 1 - (t - a) + 1e-6, N[min(m - 1, a + 1)]: t - a + 1e-6} if a < m - 1 else {N[a]: 1})
-        return s.limbs([(p, r, r * tall, r * tall) for p, r in zip(pts, rad)], W, col, n, both=False, zig=zig, tag='tail', bl=[.9] + [0] * (k - 1))
+        tall = np.broadcast_to(tall, k); return s.limbs([(p, r, r * q, r * q) for p, r, q in zip(pts, rad, tall)], W, col, n, both=False, zig=zig, tag='tail', bl=[.9] + [0] * (k - 1))
 
     # ------------------------------------------------ things most four-legged animals share
     def legs4(s, hy, hz, sy, sz, Xh, Xf, th=1., m=1., col=None, foot='paw', fcol='#2e2528', claw='#2a2226', plant=0., fw=1., toes=4, low=1.):
@@ -129,3 +137,8 @@ class Fauna(Beast):
             q = np.concatenate([np.round(m['v'], 5), np.round(m['n'], 2), np.round(m['c'], 3), np.round(m['w'], 3), m['m'][:, None], m['g'][:, None]], 1); _, a, r = np.unique(q, axis=0, return_index=True, return_inverse=True); r = r.reshape(-1); m['f'] = r[m['f']]
             for k in 'vncwmg': m[k] = m[k][a]
         N = np.concatenate([m['n'] for m in s.M]); super().done(); s.data['n'] = base64.b64encode(np.round(np.stack([N[:, 0], N[:, 2], -N[:, 1]], 1) * 127).astype('i1').tobytes()).decode(); return s
+
+    def keel(s, bone, p, n, L, h, w, col, both=True, lean=.3): # a low ridge of hide, rising to a point towards the back
+        p, n = P2(p), unit(P2(n)); a = unit(A(0, 1, 0) - n * n[1]); x = np.cross(n, a); q = p - n * .008; v = [q - a * L * .5, q + x * w * .5 + a * L * .1, q + a * L * .5, q - x * w * .5 + a * L * .1, p + n * h + a * L * lean]; F = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]; F = F if np.cross(v[1] - v[0], v[4] - v[0]) @ (v[0] + v[1] - 2 * p) > 0 else [f[::-1] for f in F]; return s.put(v, F, [col] * 4, [{bone: 1}] * 5, both=both, hard=.5)
+    def ball_(s, bone, c, r, col, n=8, m=5, both=True, tag=''): # a plain rounded lump
+        G = [[A(*c) + A(r[0] * math.sin(t) * math.cos(a), r[1] * math.sin(t) * math.sin(a), r[2] * math.cos(t)) for a in np.linspace(0, math.tau, n, endpoint=False)] for t in np.linspace(.12, math.pi - .12, m)]; return s.loft(G, [bone] * m, (lambda i, j: col) if isinstance(col, str) else col, both=both, tag=tag)
