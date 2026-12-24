@@ -211,7 +211,7 @@ function arrivals(W) {
 /* two happy parents and room for a third: a young one */
 function nests(W) { if (W.an.length >= CROWD) return; for (const h of W.homes) { if (W.t < (h.nb || 0) || W.R() > .3) continue; const A = h.A; if (!A) continue; const c = {}; for (const a of A.res) if (!a.sad && !(a.baby > 0)) c[a.k] = (c[a.k] || 0) + 1; const can = Object.keys(c).filter((q) => c[q] > 1 && A.res.filter((a) => a.k === q).length < (KINDS[q].pts < 3 ? 5 : 4) && !KINDS[q].rare && fits(W, h, q)); if (!can.length) continue; const q = can[(W.R() * can.length) | 0], par = A.res.find((a) => a.k === q); h.nb = W.t + 34; const b = spawn(W, q, true, { x: par.x + .6, z: par.z + .6 }); b.baby = YOUNG; b.st = 'home'; b.h = h.id; b.was = h.k; h.A = null; const k = W.k[h.k]; k.pts += 2; k.stats.first += 2; k.stats.young = (k.stats.young || 0) + 1; ev(W, 'baby', { k: h.k, a: q, x: b.x, z: b.z, id: b.id }); } }
 function settle(W, a, h, led) {
-  a.st = 'home'; a.h = h.id; a.goal = 0; a.ld = -1; a.un = 0; a.think = 0; a.miss = null; h.A = null; h.last = W.t; const k = W.k[h.k];
+  a.st = 'home'; a.h = h.id; a.goal = 0; a.ld = -1; a.un = 0; a.think = 0; a.miss = null; h.A = null; h.last = W.t; const k = W.k[h.k]; if (k.pin === a.k) k.pin = '';
   let bonus = 0; if (led) { k.led++; bonus = 2; if (a.was >= 0 && a.was !== h.k) { k.stats.stolen++; bonus = 5; } k.pts += bonus; k.stats.lead = (k.stats.lead || 0) + bonus; }
   const first = !W.an.some((b) => b !== a && b.k === a.k && b.st === 'home' && byId(W.homes, b.h) && byId(W.homes, b.h).k === h.k) && !(k.seen || (k.seen = {}))[a.k];
   if (first) { k.seen[a.k] = 1; k.pts += 3; k.stats.first += 3; }
@@ -219,7 +219,9 @@ function settle(W, a, h, led) {
 }
 function leave(W, a, why) { const h = byId(W.homes, a.h); if (h) { h.A = null; ev(W, 'leave', { k: h.k, a: a.k, x: a.x, z: a.z, why }); } a.st = 'wild'; a.h = 0; a.goal = 0; a.un = 0; a.think = 5; a.tx = a.x + (W.R() - .5) * 30; a.tz = a.z + (W.R() - .5) * 30; a.miss = null; }
 /* a spot in this home's water for swimmers and paddlers, or null */
-function wetSpot(W, h) { const G = habitat(W, h), c = G.wet, p = pondOf(W, h); let q; if (c.length && (!p || W.R() < c.length / (c.length + p.f.cells.length))) q = c[(W.R() * c.length) | 0]; else if (p) q = p.f.cells[(W.R() * p.f.cells.length) | 0]; else return null; return [(q % TWL.N) * TWL.CELL, ((q / TWL.N) | 0) * TWL.CELL]; }
+/* a swimmer looks at a few places and takes the deepest */
+function wetSpot(W, h) { let b = null, bd = -1; for (let i = 0; i < 4; i++) { const p = wetSpot1(W, h); if (!p) return null; const y = W.L.poolAt(p[0], p[1]), d = y == null ? .5 : y - W.L.at(p[0], p[1]); if (d > bd) { bd = d; b = p; } } return b; }
+function wetSpot1(W, h) { const G = habitat(W, h), c = G.wet, p = pondOf(W, h); let q; if (c.length && (!p || W.R() < c.length / (c.length + p.f.cells.length))) q = c[(W.R() * c.length) | 0]; else if (p) q = p.f.cells[(W.R() * p.f.cells.length) | 0]; else return null; return [(q % TWL.N) * TWL.CELL, ((q / TWL.N) | 0) * TWL.CELL]; }
 function streamSpot(W, a) { let b = null, bd = 1e9; for (const S of W.L.streams) for (const p of S.pts) { const d = Math.abs(p.x - a.x) + Math.abs(p.z - a.z) + W.R() * 30; if (d < bd && W.L.edge(p.x, p.z) > 15) { bd = d; b = p; } } return b; }
 const PADDLE = new Set(['heron', 'beaver', 'floatle', 'hippo', 'walrus', 'crocodile', 'capybara', 'croakus', 'umbrelly', 'dragonskim', 'waddlecap', 'mudhorn', 'moose', 'newtlet', 'reefclaw', 'bogling', 'squiggle']);
 function stepAnimal(W, a) {
@@ -353,7 +355,7 @@ function step(W) {
 }
 /* final order: points, then animals living with you, then led home */
 function standings(W) { const n = (k) => W.an.filter((a) => a.st === 'home' && (byId(W.homes, a.h) || {}).k === k.i).length; return W.k.slice().sort((a, b) => b.pts - a.pts || n(b) - n(a) || b.led - a.led || a.i - b.i); }
-const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, settle, leave, habitat, canSculpt, growErr, giftsFor, GIFT, arrivals, mineOf, TOOLS, ROOM, YOUNG, ELEM, EK, CROWD,
+const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, settle, leave, habitat, canSculpt, STROKE, growErr, giftsFor, GIFT, arrivals, mineOf, TOOLS, ROOM, YOUNG, ELEM, EK, CROWD,
   DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, DREAMS, DK, dreamN, offerDreams, damFor, TITLES, TK, TITLE_PTS, COLORS, NAMES };
 root.TWSim = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

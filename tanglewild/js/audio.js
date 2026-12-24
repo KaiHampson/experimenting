@@ -18,6 +18,7 @@ function music() {
 let pi = 0, pt = 0;
 const F = {
   mote() { const n = performance.now(); pi = n - pt < 1600 ? pi + 1 : 0; pt = n; const f = note(Math.min(pi, 12) + 2, 1); tone(f, 0, .3, { v: .13, w: 'triangle' }); tone(f * 2, .03, .25, { v: .05 }); },
+  shape(k) { if (k === 2) { hiss(0, .22, 900, 1, .3); tone(note(1), .02, .2, { v: .09, w: 'sine', to: note(4) }); } else if (k === 1) { hiss(0, .16, 2400, 1, .16); tone(note(3, 1), .03, .16, { v: .05 }); } else { hiss(0, .2, 260, 1, .5); tone(note(0) / 2, 0, .16, { v: .12, w: 'triangle' }); } },
   plant() { hiss(0, .14, 420, 1, .4); tone(note(0), .05, .25, { v: .16, w: 'triangle', to: note(2) }); }, grown() { tone(note(4, 1), 0, .3, { v: .06 }); tone(note(6, 1), .08, .4, { v: .06 }); },
   lantern() { [0, 2, 4, 5, 7].forEach((n, i) => tone(note(n, 0), i * .07, .7, { v: .15, w: 'triangle', rev: 1 })); hiss(0, .5, 700, .8, .15, { to: 3000 }); }, up() { [2, 4, 5, 7, 9].forEach((n, i) => tone(note(n, 0), i * .06, .8, { v: .14, w: 'triangle', rev: 1 })); },
   settle() { [0, 2, 4].forEach((n, i) => tone(note(n, 1), i * .09, .45, { v: .13, w: 'triangle', rev: 1 })); }, first() { [0, 2, 4, 7, 9].forEach((n, i) => tone(note(n, 1), i * .08, .7, { v: .15, w: 'triangle', rev: 1 })); }, follow() { tone(note(2, 1), 0, .16, { v: .13, w: 'triangle' }); tone(note(5, 1), .1, .28, { v: .13, w: 'triangle' }); },
