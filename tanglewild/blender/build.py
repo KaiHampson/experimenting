@@ -139,62 +139,6 @@ def legs(xs, yf, yb, top, r1, r2, col, foot, fw=1.25):
         out.append(P(nm, (x, y, top)).limb((x, y, top), (x, y, r2), r1, r2, col).ball((x, y - r2 * .5, r2 * .7), (r2 * fw, r2 * fw * 1.4, r2 * .75), foot, seg=8))
     return out
 # ---------------------------------------------------------------- animals
-def rabbit():
-    f, w = '#b98a5e', '#f3e3cd'; b = P('body').ball((0, .1, .3), (.23, .32, .25), f, w).ball((0, -.12, .29), (.17, .2, .2), f, w).ball((0, .42, .3), .11, '#fff7ea')
-    h = P('head', (0, -.2, .42)).ball((0, -.3, .5), (.155, .19, .15), f, w).ball((0, -.45, .46), .075, w)
-    for s in (-1, 1): h.limb((s * .06, -.22, .6), (s * .1, -.14, .95), .05, .035, f).limb((s * .065, -.25, .64), (s * .1, -.17, .9), .026, .018, '#e9a9a4')
-    nose(h, (0, -.52, .485), 0.034, '#d9788a'); eyes(h, .125, -.36, .54, .032); return [b, h] + legs(.12, -.2, .18, .2, .07, .055, f, w, 1.1)
-def deer():
-    f, w = '#c27a43', '#f1dcbd'; b = P('body').ball((0, .28, .98), (.27, .38, .28), f, w).ball((0, -.22, .98), (.24, .34, .27), f, w).ball((0, .68, 1.06), (.07, .07, .12), w)
-    h = P('head', (0, -.42, 1.12)).limb((0, -.42, 1.08), (0, -.66, 1.5), .15, .1, f, w).ball((0, -.75, 1.6), (.12, .18, .125), f, w).ball((0, -.93, 1.55), (.07, .1, .065), w)
-    for s in (-1, 1): h.ball((s * .17, -.64, 1.68), (.1, .035, .055), f, '#eab9a0', rot=(0, -s * .5, 0), seg=8).limb((s * .05, -.66, 1.72), (s * .16, -.58, 1.98), .026, .02, '#7a5a3c', seg=6).limb((s * .16, -.58, 1.98), (s * .12, -.7, 2.16), .02, .012, '#7a5a3c', seg=6).limb((s * .16, -.58, 1.98), (s * .26, -.5, 2.12), .02, .012, '#7a5a3c', seg=6)
-    nose(h, (0, -1.02, 1.565), 0.043, '#2a1a18'); eyes(h, .1, -.8, 1.64, .03); return [b, h] + legs(.14, -.36, .42, .82, .085, .045, f, '#3c2a22', 1.1)
-def stag():
-    f, w = '#eef0fb', '#ffffff'; b = P('body').ball((0, .34, 1.3), (.34, .48, .36), f, w).ball((0, -.28, 1.32), (.32, .44, .38), f, w).ball((0, .84, 1.4), (.09, .09, .17), w)
-    h = P('head', (0, -.5, 1.5)).limb((0, -.5, 1.42), (0, -.82, 2.0), .22, .14, w).ball((0, -.92, 2.12), (.15, .23, .155), f, w).ball((0, -1.15, 2.05), (.085, .12, .08), w)
-    g = '#ffd98a'
-    for s in (-1, 1):
-        h.ball((s * .21, -.78, 2.2), (.12, .04, .065), f, rot=(0, -s * .5, 0), seg=8)
-        a = [(s * .07, -.8, 2.25), (s * .28, -.66, 2.55), (s * .42, -.6, 2.9), (s * .36, -.66, 3.2)]
-        for i in range(3): h.limb(a[i], a[i + 1], .042 - .009 * i, .034 - .009 * i, g, seg=6)
-        h.limb(a[1], (s * .3, -.95, 2.8), .03, .014, g, seg=6).limb(a[2], (s * .62, -.62, 3.1), .026, .012, g, seg=6).limb(a[1], (s * .5, -.5, 2.72), .026, .012, g, seg=6)
-    nose(h, (0, -1.26, 2.07), 0.051, '#53608c'); eyes(h, .125, -.98, 2.17, .036, '#2b3a78'); return [b, h] + legs(.18, -.44, .5, 1.1, .11, .055, f, '#8791bd', 1.1)
-def beaver():
-    f, w = '#7a4a2b', '#a8764c'; b = P('body').ball((0, .1, .33), (.31, .42, .31), f, w).ball((0, -.2, .32), (.24, .26, .25), f, w)
-    h = P('head', (0, -.32, .42)).ball((0, -.46, .47), (.2, .22, .19), f, w).ball((0, -.63, .42), (.11, .1, .085), w)
-    for s in (-1, 1): h.ball((s * .15, -.38, .64), .055, f, seg=8)
-    nose(h, (0, -.72, .47), .05); crisp(h, lambda h: h.box((0, -.71, .345), (.085, .03, .09), '#fff6dc', bev=.008)); eyes(h, .13, -.6, .53, .028); t = P('tail', (0, .46, .24)).ball((0, .78, .2), (.17, .34, .045), '#4a3328', '#3a2820'); return [b, h, t] + legs(.17, -.2, .28, .2, .085, .07, '#5f3a22', '#3d271a', 1.3)
-def fox():
-    f, w = '#e8702a', '#fff1dc'; b = P('body').ball((0, .18, .55), (.19, .32, .2), f, w).ball((0, -.18, .56), (.18, .26, .2), f, w)
-    h = P('head', (0, -.36, .68)).limb((0, -.34, .62), (0, -.46, .78), .13, .12, f, w).ball((0, -.52, .82), (.17, .17, .145), f, w).limb((0, -.62, .79), (0, -.82, .75), .085, .035, f, w)
-    for s in (-1, 1): h.cone((s * .11, -.46, 1.0), .07, .01, .2, f, rot=(0, s * .15, 0), seg=8).cone((s * .11, -.485, .99), .04, .006, .14, '#3a2420', rot=(0, s * .15, 0), seg=8).ball((s * .1, -.62, .76), (.07, .07, .06), w, seg=8)
-    nose(h, (0, -.85, .765), 0.043, '#241615'); eyes(h, .085, -.66, .86, .027); t = P('tail', (0, .46, .6)).limb((0, .46, .58), (0, .78, .62), .07, .13, f).limb((0, .78, .62), (0, 1.08, .74), .135, .05, w); return [b, h, t] + legs(.11, -.24, .32, .45, .065, .045, f, '#33211d')
-def wolf():
-    f, w = '#7d8798', '#dfe3ea'; b = P('body').ball((0, .3, .86), (.25, .4, .26), f, w).ball((0, -.22, .9), (.29, .38, .32), f, w)
-    h = P('head', (0, -.5, 1.02)).limb((0, -.42, .96), (0, -.62, 1.16), .24, .19, f, w).ball((0, -.72, 1.22), (.2, .21, .18), f, w).limb((0, -.86, 1.17), (0, -1.12, 1.12), .11, .06, '#a9b0bd', w)
-    for s in (-1, 1): h.cone((s * .13, -.66, 1.46), .085, .012, .23, f, rot=(0, s * .1, 0), seg=8).ball((s * .13, -.76, 1.12), (.09, .1, .09), w, seg=8)
-    nose(h, (0, -1.17, 1.145), 0.057, '#17161c'); eyes(h, .1, -.9, 1.27, .03, '#ffc53d'); t = P('tail', (0, .66, .94)).limb((0, .64, .92), (0, .92, .74), .08, .12, f).limb((0, .92, .74), (0, 1.12, .56), .115, .04, '#4c5464'); return [b, h, t] + legs(.16, -.36, .44, .7, .1, .06, f, '#4c5464', 1.2)
-def bear():
-    f, w = '#5b3a29', '#8a5f42'; b = P('body').ball((0, .34, .98), (.5, .62, .52), f, w).ball((0, -.34, 1.02), (.46, .52, .52), f, w).ball((0, .9, 1.0), .12, f)
-    h = P('head', (0, -.74, 1.2)).ball((0, -.88, 1.28), (.34, .33, .31), f, w).ball((0, -1.16, 1.18), (.17, .19, .145), '#b98d66')
-    for s in (-1, 1): h.ball((s * .26, -.8, 1.56), .11, f, w, seg=10)
-    nose(h, (0, -1.34, 1.25), .06, '#1d1210'); eyes(h, .16, -1.12, 1.37, .036); return [b, h] + legs(.29, -.5, .52, .74, .21, .17, '#4c2f21', '#36211a', 1.15)
-def otter():
-    f, w = '#6d4b35', '#d9b98f'; b = P('body').ball((0, .2, .26), (.17, .36, .17), f, w).ball((0, -.2, .28), (.16, .3, .17), f, w)
-    h = P('head', (0, -.42, .36)).ball((0, -.54, .42), (.15, .16, .13), f, w).ball((0, -.67, .385), (.095, .08, .065), w)
-    for s in (-1, 1): h.ball((s * .125, -.47, .52), .035, f, seg=8)
-    nose(h, (0, -.74, .41), 0.041, '#1e1412'); eyes(h, .09, -.65, .47, .026); t = P('tail', (0, .5, .24)).limb((0, .48, .24), (0, 1.05, .12), .1, .03, f); return [b, h, t] + legs(.11, -.26, .32, .16, .06, .05, f, '#3b271c', 1.3)
-def heron():
-    f, w = '#8fa3bd', '#eef3f8'; b = P('body').ball((0, .1, .98), (.17, .34, .2), f, w).ball((0, .42, .94), (.1, .2, .09), '#4e5f7c')
-    h = P('head', (0, -.18, 1.08)).limb((0, -.16, 1.06), (0, -.34, 1.3), .08, .055, w).limb((0, -.34, 1.3), (0, -.2, 1.6), .055, .05, w).ball((0, -.26, 1.68), (.075, .11, .075), w).limb((0, -.34, 1.68), (0, -.72, 1.62), .032, .008, '#f0a63a', seg=8).limb((0, -.22, 1.75), (0, .12, 1.72), .025, .006, '#2e3b57', seg=6)
-    eyes(h, .062, -.31, 1.705, .02); W = []
-    for nm, s in (('w1', -1), ('w2', 1)): W.append(P(nm, (s * .13, 0, 1.06)).ball((s * .17, .16, 1.02), (.06, .34, .16), '#6f83a2', '#4e5f7c'))
-    L = [P(nm, (s * .07, .08, .84)).limb((s * .07, .08, .84), (s * .07, .08, .03), .022, .018, '#d9a24a', seg=6).ball((s * .07, .02, .02), (.05, .1, .018), '#d9a24a', seg=8) for nm, s in (('l1', -1), ('l2', 1))]
-    return [b, h] + W + L
-fine = {'*': .034}
-for nm, fn, vx, tr in (('rabbit', rabbit, .024, 620), ('deer', deer, .032, 760), ('stag', stag, .036, 1300), ('beaver', beaver, .028, 640), ('fox', fox, .026, 640), ('wolf', wolf, .032, 700), ('bear', bear, .05, 760), ('otter', otter, .022, 600), ('heron', heron, .02, 620)):
-    ps = fn(); model(nm, ps, vx, {'body': int(tr * .62), 'head': int(tr * .7), 'tail': 130, '*': 60}, ao=.6, reach=.5)
-# ---------------------------------------------------------------- keepers
 def keeper(hat):
     W = '#ffffff'; dark = '#3a2b33'
     c = P('cloak_t').lathe([(.46, .1), (.47, .16), (.4, .5), (.3, .86), (.22, 1.08), (.15, 1.16)], W, '#c9c1cc', seg=26, wob=.09, n=7).ball((0, 0, 1.38), (.27, .27, .28), W, '#ddd6df').ball((0, .12, 1.32), (.25, .26, .26), W)
@@ -252,6 +196,77 @@ def den():
     s.rock((-1.25, .1, .55), (.85, 1.0, 1.15), g[0], 1).rock((1.2, .15, .5), (.9, 1.0, 1.1), g[1], 2).rock((0, .35, 1.55), (1.75, 1.15, .62), g[2], 3).rock((0, 1.35, .6), (1.4, .7, 1.1), g[0], 4).rock((1.9, -.7, .15), .42, g[1], 5).rock((-1.8, -.9, .12), .34, g[2], 6)
     s.ball((0, .55, .35), (.78, .45, .82), '#1d1820'); m = P('moss_t'); m.blob((-.3, .3, 2.0), (1.1, .8, .14), '#7fae55', 2, .4, 1.5, sub=2).blob((1.35, .1, 1.3), (.5, .55, .12), '#7fae55', 3, .4, 1.5, sub=2); return [s, m]
 model('den', den(), None, ao=.75, reach=1.4)
+# ---------------------------------------------------------------- wilder plants, one for every kind of ground
+def bells():
+    l, h = P('leaf_t'), P('head'); r = random.Random(5)
+    for i in range(9):
+        a = i * 2.4; R = 2.0 * math.sqrt((i + .4) / 9); x, y = math.cos(a) * R, math.sin(a) * R; H = r.uniform(.9, 1.7); c = ['#ff7ab8', '#ffb23c', '#b98cff'][i % 3]; dx, dy = math.cos(a + 1) * .4, math.sin(a + 1) * .4
+        l.limb((x, y, 0), (x + dx * .3, y + dy * .3, H), .045, .03, '#5f9a4a', seg=5).limb((x + dx * .3, y + dy * .3, H), (x + dx, y + dy, H - .06), .03, .025, '#5f9a4a', seg=5)
+        h.lathe([(.05, .02), (.13, -.06), (.16, -.24), (.27, -.4), (.2, -.36), (.02, -.12)], c, c, seg=6, p=(x + dx, y + dy, H - .02), smooth=False).ball((x + dx, y + dy, H - .42), .05, '#fff0a0', seg=5)
+        [l.cone((x + math.cos(b) * .2, y + math.sin(b) * .2, .22), .09, 0, .5, '#6fae4c', rot=(-math.sin(b) * .6, math.cos(b) * .6, 0), seg=4, smooth=False) for b in (a, a + 2.1, a + 4.2)]
+    return [l, h]
+model('bells', bells(), None, ao=.4, reach=.4)
+def lily():
+    l, h = P('leaf_t'), P('head'); r = random.Random(8)
+    for i, (x, y, q) in enumerate([(0, 0, .72), (1.0, .35, .55), (-.75, .8, .6), (.25, -1.05, .6), (-.95, -.45, .5), (1.1, -.75, .4)]):
+        l.lathe([(.02, .0), (q * .7, .0), (q, .07), (q * .96, .02), (.02, -.05)], ['#4f9a4a', '#66ae50', '#3f8a52'][i % 3], '#2f6a44', seg=9, p=(x, y, .04), smooth=False)
+        if i in (0, 2, 3):
+            for k, (n, R, up) in enumerate(((7, .3, .16), (5, .18, .26))): [h.cone((x + math.cos(b) * R * .6, y + math.sin(b) * R * .6, .12 + up * .5), .085, 0, .34, ['#ffd0e4', '#fff4fa'][k], rot=(-math.sin(b) * (1.0 - k * .5), math.cos(b) * (1.0 - k * .5), 0), seg=4, smooth=False) for b in [j / n * math.tau for j in range(n)]]
+            h.ball((x, y, .22), .07, '#ffd23c', seg=6)
+    return [l, h]
+model('lily', lily(), None, ao=.15, ground=False)
+def coral():
+    h = P('head'); r = random.Random(4)
+    def branch(p, d, L, w, c, k):
+        q = tuple(p[i] + d[i] * L for i in range(3)); h.limb(p, q, w, w * .75, c, seg=5)
+        if k: [branch(q, (d[0] * .5 + r.uniform(-.7, .7), d[1] * .5 + r.uniform(-.7, .7), .75), L * .72, w * .72, c, k - 1) for _ in range(2)]
+        else: h.ball(q, w * 1.25, '#fff0e4', seg=5)
+    for x, y, c in ((0, 0, '#ff6f91'), (.95, .5, '#ff9d4a'), (-.85, .6, '#b06cff'), (.3, -1.0, '#ff6f91'), (-.8, -.7, '#ffcf4a')): branch((x, y, 0), (0, 0, 1), r.uniform(.35, .55), .13, c, 2)
+    [h.lathe([(.3, 0), (.42, .16), (.34, .3), (.1, .36)], '#5ad0c0', '#2f8a8a', seg=7, p=(x, y, 0), smooth=False) for x, y in ((.6, -.35), (-.2, .95), (-1.3, .0))]; return [h]
+model('coral', coral(), None, ao=.4, reach=.5)
+def spike():
+    l, h = P('body'), P('head'); r = random.Random(2)
+    def col(x, y, H, R, arms):
+        l.lathe([(R * .8, 0), (R, H * .3), (R * .95, H * .75), (R * .6, H * .95), (.02, H)], '#4f9a5a', '#2f7048', seg=8, p=(x, y, 0), smooth=False)
+        for i in range(8): a = i / 8 * math.tau; [h.cone((x + math.cos(a) * R * 1.02, y + math.sin(a) * R * 1.02, H * z), .02, 0, .13, '#fff0c8', rot=(-math.sin(a) * 1.5, math.cos(a) * 1.5, 0), seg=3, smooth=False) for z in (.3, .52, .74)]
+        for s_, z in arms: l.limb((x, y, z), (x + s_ * R * 2.3, y, z + .06), R * .5, R * .5, '#4f9a5a', '#2f7048', seg=7).limb((x + s_ * R * 2.3, y, z), (x + s_ * R * 2.5, y, z + .75), R * .52, R * .4, '#4f9a5a', '#2f7048', seg=7).ball((x + s_ * R * 2.5, y, z + .8), (R * .4,) * 3, '#ff6fa8', seg=6)
+        [h.cone((x + math.cos(b) * .1, y + math.sin(b) * .1, H + .05), .07, 0, .26, '#ff6fa8', rot=(-math.sin(b) * .8, math.cos(b) * .8, 0), seg=4, smooth=False) for b in [j / 6 * math.tau for j in range(6)]]
+    col(0, 0, 2.3, .34, ((1, .9), (-1, 1.25))); col(1.25, .7, 1.05, .27, ()); col(-1.15, -.75, .8, .33, ()); col(.7, -1.15, .6, .28, ()); return [l, h]
+model('spike', spike(), None, ao=.5, reach=.6)
+def caps():
+    s, h, g = P('stem'), P('cap'), P('glow'); r = random.Random(6)
+    for i, (x, y, H, R) in enumerate([(0, 0, 1.9, .85), (1.05, .5, 1.2, .55), (-.95, .65, 1.45, .6), (.35, -1.15, .95, .5), (-.9, -.7, .7, .38), (1.3, -.55, .6, .32)]):
+        dx = r.uniform(-.15, .15); s.limb((x, y, 0), (x + dx, y, H), .13 * R + .04, .08 * R + .03, '#cfc0ee', '#8a78c0', seg=6); c = ['#7a4ae0', '#4a6ae8', '#b04ad8'][i % 3]
+        h.lathe([(R, 0), (R * .94, R * .22), (R * .6, R * .52), (R * .2, R * .68), (.02, R * .7)], c, c, seg=8, p=(x + dx, y, H - .04), smooth=False); g.lathe([(R * .93, 0), (R * .4, .05), (.05, .04)], '#8fffe8', '#8fffe8', seg=8, p=(x + dx, y, H - .06), smooth=False)
+        [g.ball((x + dx + math.cos(b) * R * .62, y + math.sin(b) * R * .62, H + R * .42), (.09 * R + .02,) * 3, '#b8fff4', seg=5) for b in (i, i + 2.1, i + 4.2)]
+    return [s, h, g]
+model('caps', caps(), None, ao=.45, reach=.7)
+def crystal():
+    h, g = P('head'), P('glow'); r = random.Random(3)
+    for i, (x, y, H, R) in enumerate([(0, 0, 2.5, .36), (.6, .35, 1.6, .26), (-.6, .3, 1.9, .28), (.15, -.65, 1.4, .26), (-.55, -.5, 1.0, .22), (1.05, -.3, .9, .2), (-1.2, .1, .8, .2), (.2, 1.0, .9, .2)]):
+        t = (y * -.35, x * .35, i); h.cone((x, y, H * .42), R * .8, R, H * .84, ['#8fd0f4', '#b4e4ff', '#a8b8ff'][i % 3], rot=t, seg=6, smooth=False); h.cone((x + math.sin(t[1]) * H * .5, y - math.sin(t[0]) * H * .5, H * .42 + H * .42 + R * .55), R, 0, R * 1.5, '#e8fbff', rot=t, seg=6, smooth=False)
+    return [h]
+model('crystal', crystal(), None, ao=.35, reach=.6)
+def vent():
+    s, g = P('rock'), P('glow'); r = random.Random(7)
+    s.lathe([(2.0, 0), (1.5, .35), (1.05, .95), (.7, 1.35), (.5, 1.4), (.42, 1.0)], '#4a3a3c', '#2c2428', seg=9, wob=.14, smooth=False, n=5); g.lathe([(.5, 1.12), (.02, 1.16)], '#ffb03a', '#ffb03a', seg=8, smooth=False)
+    for i in range(5):
+        a = i / 5 * math.tau + .3; g.limb((math.cos(a) * .72, math.sin(a) * .72, 1.3), (math.cos(a + .15) * 1.2, math.sin(a + .15) * 1.2, .8), .06, .08, '#ff7a1c', seg=4).limb((math.cos(a + .15) * 1.2, math.sin(a + .15) * 1.2, .8), (math.cos(a) * 1.85, math.sin(a) * 1.85, .2), .08, .03, '#ff9a2c', seg=4)
+    [s.rock((math.cos(a) * 2.0, math.sin(a) * 2.0, .15), .34, '#3a2e32', i, 1) for i, a in enumerate((.9, 2.6, 4.4))]; return [s, g]
+model('vent', vent(), None, ao=.5, reach=.8)
+# what each painted ground grows by itself
+def d_clover(): l, h = P('leaf_t'), P('head'); r = random.Random(1); [[l.lathe([(.01, .05), (.11, .06), (.01, .02)], '#4fae4a', '#3a8a40', seg=5, p=(x + math.cos(b) * .1, y + math.sin(b) * .1, .1), smooth=False) for b in (0, 2.1, 4.2)] for x, y in [(r.uniform(-.5, .5), r.uniform(-.5, .5)) for _ in range(5)]]; [h.ball((x, y, .24), (.075, .075, .07), c, seg=6).limb((x, y, 0), (x, y, .2), .012, .012, '#4fae4a', seg=3) for x, y, c in ((.1, .2, '#ffffff'), (-.35, -.1, '#ffb8d8'), (.35, -.3, '#ffffff'))]; return [l, h]
+model('d_clover', d_clover(), None, ao=.2)
+def d_sand(): h = P('rock'); h.rock((0, 0, .07), (.22, .16, .12), '#d8b078', 3, 1).rock((.3, .15, .05), .09, '#c89860', 5, 1).lathe([(.02, .0), (.12, .02), (.1, .07), (.02, .11)], '#ffe0d0', '#f0a890', seg=7, p=(-.3, -.15, 0), smooth=False); return [h]
+model('d_sand', d_sand(), None, ao=.2)
+def d_moss(): h = P('body'); r = random.Random(9); [h.blob((x, y, .03), (R, R * .9, R * .62), c, i, .08, 3, sub=1) for i, (x, y, R, c) in enumerate(((0, 0, .34, '#6f9a34'), (.36, .16, .22, '#88b040'), (-.26, -.24, .2, '#5a8430')))]; [h.limb((x, y, .15), (x, y, .42), .012, .01, '#a8b850', seg=3).ball((x, y, .44), .035, '#c86a3a', seg=4) for x, y in ((.05, .05), (-.1, .1), (.35, .15))]; return [h]
+model('d_moss', d_moss(), None, ao=.35)
+def d_frost(): h = P('head'); [h.cone((x, y, H * .5), R, 0, H, c, rot=(-y * .9, x * .9, i), seg=5, smooth=False) for i, (x, y, H, R, c) in enumerate(((0, 0, .6, .1, '#c8ecff'), (.18, .06, .4, .08, '#a8d8fa'), (-.15, .1, .45, .08, '#e4f6ff'), (.02, -.18, .34, .07, '#a8d8fa')))]; return [h]
+model('d_frost', d_frost(), None, ao=.2)
+def d_ember(): s, g = P('rock'), P('glow'); s.rock((0, 0, .08), (.3, .24, .2), '#3a2c30', 4, 1).rock((.32, -.12, .05), .13, '#4a383a', 6, 1); g.box((.05, .22, .015), (.5, .05, .02), '#ff8a2c', rot=(0, 0, .5), bev=0).box((-.2, .3, .015), (.3, .045, .02), '#ffb03a', rot=(0, 0, -.7), bev=0); return [s, g]
+model('d_ember', d_ember(), None, ao=.3)
+def d_gloam(): s, g = P('stem'), P('glow'); [(s.limb((x, y, 0), (x, y, H), .02, .018, '#b8a8e0', seg=4), g.lathe([(R, 0), (R * .7, R * .6), (.01, R * .85)], c, c, seg=6, p=(x, y, H - .02), smooth=False)) for x, y, H, R, c in ((0, 0, .32, .1, '#8f7aff'), (.2, .1, .2, .08, '#5ae0d8'), (-.12, .18, .16, .06, '#c87aff'))]; return [s, g]
+model('d_gloam', d_gloam(), None, ao=.2)
 # ---------------------------------------------------------------- the lantern posts, three brightnesses
 def lantern(lv):
     s, w, t, g = P('stone'), P('wood'), P('flag_t'), P('glow'); r = random.Random(lv)

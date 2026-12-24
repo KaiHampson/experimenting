@@ -1,0 +1,4 @@
+/* node tools/motion-check.js: runs all 65 creatures through every movement and looks for anything broken. */
+global.window=global; const fs=require('fs'); eval(fs.readFileSync(__dirname + '/../js/beasts.js','utf8')); require('../js/kinds.js'); const A=(require('../js/anim.js'));
+let bad=0,n=0,us=[]; for (const k of Object.keys(TWBEASTS)) { if(!TWKinds.KINDS[k]) console.log('unknown',k); const t0=process.hrtime.bigint(); let c0=0; for (const c in A.CLIP) { const a=new A.Actor(k,.4); const o=Object.assign({},A.CLIP[c]); o.v=o.F||0; for(let i=0;i<90;i++){ const m=a.step(1/30,o); c0++; for(let j=0;j<m.length;j++) if(!isFinite(m[j])||Math.abs(m[j])>9){ bad++; console.log('bad',k,c,i,j,m[j]); i=99; break; } } n++; } us.push([Number(process.hrtime.bigint()-t0)/1000/c0,k]); }
+us.sort((a,b)=>b[0]-a[0]); console.log('clips',n,'bad',bad,'missing',TWKinds.KK.filter(k=>!TWBEASTS[k]),'avg us',us.reduce((a,b)=>a+b[0],0)/us.length,us.slice(0,4));

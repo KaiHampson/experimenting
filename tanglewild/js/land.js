@@ -10,6 +10,54 @@ function noise(x, y, s) { const xi = Math.floor(x), yi = Math.floor(y); let u = 
 function fbm(x, y, s, o) { let a = .5, f = 1, t = 0, n = 0; for (let i = 0; i < (o || 4); i++) { t += a * noise(x * f, y * f, s + i * 17); n += a; a *= .5; f *= 2.03; } return t / n; }
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 
+/* ---- shaping the land. A brush stroke is (tool, x, z, size) and nothing else, so replaying the same strokes
+   in the same order gives every page the same valley. L.log keeps them all. ---- */
+const BRUSH = [2.2, 3.6, 5.5], TL = ['raise', 'lower', 'smooth', 'level', 'water', 'dry', 'clover', 'sand', 'moss', 'frost', 'ember', 'gloam', 'wild'], NOPOOL = -1e4;
+function shaping(L) {
+  const h = L.h, wd = L.wd, M = N * N, base = Float32Array.from(h), g = L.g = new Uint8Array(M), pl = L.pl = new Float32Array(M).fill(NOPOOL); L.base = base; L.log = []; L.ver = 0;
+  const cellOf = (x, z) => clamp(Math.round(z / CELL), 0, N - 1) * N + clamp(Math.round(x / CELL), 0, N - 1); L.cell = cellOf;
+  L.ground = (x, z) => g[cellOf(x, z)]; L.poolAt = (x, z) => { const v = pl[cellOf(x, z)]; return v > NOPOOL ? v : null; };
+  const each = (x, z, R, f) => { const i0 = Math.max(3, Math.ceil((x - R) / CELL)), i1 = Math.min(N - 4, Math.floor((x + R) / CELL)), j0 = Math.max(3, Math.ceil((z - R) / CELL)), j1 = Math.min(N - 4, Math.floor((z + R) / CELL)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dx = i * CELL - x, dz = j * CELL - z, d = Math.sqrt(dx * dx + dz * dz); if (d <= R) f(j * N + i, d); } }; L.each = each;
+  const levelFor = (x, z, r) => { let b = null, bd = 1e9; each(x, z, r + 1, (q, d) => { if (pl[q] > NOPOOL && d < bd) { bd = d; b = pl[q]; } }); return b == null ? h[cellOf(x, z)] - .32 : b; };
+  const canWet = (q) => wd[q] > 1.7;
+  /* what a stroke would do: { area m2 changed, err } */
+  L.look = (t, x, z, s) => {
+    const r = BRUSH[s], T = TL[t]; let n = 0, err = '';
+    if (t >= 6) { const v = t === 12 ? 0 : t - 5; each(x, z, r, (q) => { if (g[q] !== v && pl[q] === NOPOOL && wd[q] > .3) n++; }); }
+    else if (T === 'water') { const lv = levelFor(x, z, r), y = h[cellOf(x, z)]; if (y - lv > 3.2) err = 'Too steep: this ground is far above the pool'; else if (lv - y > 1.4 && pl[cellOf(x, z)] === NOPOOL) err = 'Too steep: this ground is far below the pool'; else if (L.slope(x, z) > .62 && pl[cellOf(x, z)] === NOPOOL) err = 'Too steep for a pool: flatten it first'; else each(x, z, r, (q) => { if (pl[q] === NOPOOL && canWet(q)) n++; }); }
+    else if (T === 'dry') each(x, z, r, (q) => { if (pl[q] > NOPOOL) n++; });
+    else if (T === 'raise') each(x, z, r, (q) => { if (h[q] < base[q] + 8.9 && wd[q] > .6) n++; });
+    else if (T === 'lower') each(x, z, r, (q) => { if (h[q] > base[q] - 3.9 && pl[q] === NOPOOL && wd[q] > .6) n++; });
+    else { const c = h[cellOf(x, z)]; each(x, z, r, (q) => { if (pl[q] === NOPOOL && wd[q] > .6 && (T === 'smooth' || Math.abs(h[q] - c) > .06)) n++; }); }
+    return { area: n * CELL * CELL, err };
+  };
+  const NB = [-1, 1, -N, N, -N - 1, -N + 1, N - 1, N + 1];
+  /* water keeps to its banks, and gets deeper away from them */
+  const settlePools = (x, z, R) => {
+    each(x, z, R + 2.6, (q) => { if (pl[q] === NOPOOL) return; if (h[q] > pl[q] - .04) { pl[q] = NOPOOL; } });
+    each(x, z, R + 2.6, (q) => { if (pl[q] === NOPOOL) return; for (const o of NB) { const p = q + o; if (pl[p] === NOPOOL && h[p] < pl[q] + .14) h[p] = pl[q] + .14; } });
+  };
+  const deepen = (x, z, R) => each(x, z, R, (q) => { if (pl[q] === NOPOOL) return; let e = 5; for (let k = 1; k <= 4 && e === 5; k++) for (const o of [-k, k, -k * N, k * N, k - k * N, k + k * N, -k - k * N, -k + k * N]) { const p = q + o; if (p < 0 || p >= M || pl[p] === NOPOOL) { e = k; break; } } const y = pl[q] - (.12 + .4 * e); if (y < h[q]) h[q] = y; });
+  L.stroke = (t, x, z, s) => {
+    const r = BRUSH[s], T = TL[t], soft = (d) => 1 - smooth(r * .35, r + .3, d), bank = (q) => smooth(.6, 3.2, wd[q]);
+    if (t >= 6) { const v = t === 12 ? 0 : t - 5; each(x, z, r, (q) => { if (pl[q] === NOPOOL && wd[q] > .3) g[q] = v; }); }
+    else if (T === 'raise') each(x, z, r + .3, (q, d) => { h[q] = Math.min(Math.max(h[q], base[q] + 9), h[q] + .42 * soft(d) * bank(q)); });
+    else if (T === 'lower') each(x, z, r + .3, (q, d) => { if (pl[q] === NOPOOL) h[q] = Math.max(Math.min(h[q], base[q] - 4), h[q] - .42 * soft(d) * bank(q)); });
+    else if (T === 'smooth') { const o = []; each(x, z, r + .3, (q, d) => { if (pl[q] === NOPOOL) o.push(q, h[q] + ((h[q - 1] + h[q + 1] + h[q - N] + h[q + N] + h[q - N - 1] + h[q - N + 1] + h[q + N - 1] + h[q + N + 1]) / 8 - h[q]) * .75 * soft(d) * bank(q)); }); for (let i = 0; i < o.length; i += 2) h[o[i]] = o[i + 1]; }
+    else if (T === 'level') { const c = h[cellOf(x, z)]; each(x, z, r + .3, (q, d) => { if (pl[q] === NOPOOL) h[q] += (c - h[q]) * .5 * soft(d) * bank(q); }); }
+    else if (T === 'dry') each(x, z, r, (q) => { if (pl[q] > NOPOOL) { h[q] = pl[q] + .14; pl[q] = NOPOOL; } });
+    else if (T === 'water') {
+      let lv = levelFor(x, z, r); const other = new Set(); each(x, z, r + 1.3, (q) => { if (pl[q] > NOPOOL && pl[q] !== lv) other.add(pl[q]); });
+      if (other.size) { let lo = lv; for (const o of other) if (o < lo) lo = o; const st = [], seen = new Set(); each(x, z, r + 1.3, (q) => { if (pl[q] > NOPOOL && pl[q] !== lo) { st.push(q); seen.add(q); } }); while (st.length) { const q = st.pop(); pl[q] = lo; if (h[q] > lo - .5) h[q] = lo - .5; for (const o of NB) { const p = q + o; if (!seen.has(p) && pl[p] > NOPOOL && pl[p] !== lo) { seen.add(p); st.push(p); } } } lv = lo; }
+      each(x, z, r, (q) => { if (canWet(q)) { pl[q] = lv; g[q] = 0; if (h[q] > lv - .5) h[q] = lv - .5; } });
+      each(x, z, r + 3, (q, d) => { if (pl[q] === NOPOOL && canWet(q) && h[q] > lv + .5) h[q] = lerp(Math.min(h[q], lv + .3 + (d - r) * .55), h[q], smooth(r, r + 3, d)); }); deepen(x, z, r + 5.2);
+    }
+    settlePools(x, z, r); L.ver++; damCache_(L); };
+  L.shape = (t, x, z, s) => { L.log.push([t, x, z, s]); L.stroke(t, x, z, s); };
+  L.reset = () => { h.set(base); g.fill(0); pl.fill(NOPOOL); L.log = []; L.ver++; damCache_(L); };
+}
+const damCache_ = (L) => { if (L.damCache) L.damCache.clear(); };
+
 function make(seed) {
   const L = { seed, SIZE, N, CELL }, r = rng(seed * 7919 + 13);
   /* 1. the river, north to south, and the streams that join it */
@@ -62,6 +110,7 @@ function make(seed) {
   L.riverD = (x, z) => samp(rd, x, z);
   L.slope = (x, z) => { const a = (L.at(x + 1.5, z) - L.at(x - 1.5, z)) / 3, b = (L.at(x, z + 1.5) - L.at(x, z - 1.5)) / 3; return Math.sqrt(a * a + b * b); };
   L.edge = (x, z) => Math.min(x, z, SIZE - x, SIZE - z);
+  shaping(L);
   L.open = (x, z) => L.edge(x, z) > 15 && L.slope(x, z) < .62;
   /* 3. where a beaver would build: a short dam on a small stream that floods the most ground */
   L.flood = (si, pi) => {
@@ -82,7 +131,7 @@ function make(seed) {
     cells.sort((a, b) => a - b);
     return { si, pi, x: p.x, z: p.z, fx, fz, y: level, bed: p.y, lo: lo - 1.2, hi: hi + 1.2, cells, area: cells.length * CELL * CELL };
   };
-  const damCache = new Map();
+  const damCache = L.damCache = new Map();
   const floodC = (si, pi) => { const k = si * 1000 + pi; if (!damCache.has(k)) damCache.set(k, L.flood(si, pi)); return damCache.get(k); };
   L.floodC = floodC;
   L.damSite = (x, z, reach, taken, fine) => { let best = null, bs = -1; for (let si = 1; si < streams.length; si++) { const P = streams[si].pts; for (let pi = 2; pi < P.length - 2; pi++) { const d = Math.sqrt((P[pi].x - x) ** 2 + (P[pi].z - z) ** 2); if (d > (reach || 13)) continue; if (taken && taken(P[pi].x, P[pi].z)) continue; const f = floodC(si, pi); if (!f) continue; const s = f.area - d * 1.5; if (s > bs && (!fine || fine(f))) { bs = s; best = f; } } } return best; };
@@ -105,6 +154,6 @@ function make(seed) {
   L.onFord = (x, z) => L.fords.some((f) => { const dx = x - f.x, dz = z - f.z; return Math.abs(dx * f.nx + dz * f.nz) < 8 && Math.abs(-dx * f.nz + dz * f.nx) < 2; });
   return L;
 }
-const api = { make, SIZE, N, CELL, DAM_H, rng, noise, fbm, hash, clamp, lerp, smooth };
+const api = { BRUSH, NOPOOL, make, SIZE, N, CELL, DAM_H, rng, noise, fbm, hash, clamp, lerp, smooth };
 root.TWLand = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
