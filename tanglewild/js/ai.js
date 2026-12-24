@@ -22,7 +22,7 @@ function recipe(W, h, kind, depth) {
   if (kind === 'beaver' && !W.L.damSite(h.x, h.z, S.HOME_R[h.lv] + 6)) return null; return { out, wait: miss.length > 0 && !out.length };
 }
 function spot(W, k, h, what) {
-  const R = S.HOME_R[h.lv], me = { x: 0, z: 0, i: k.i, glow: 999, boons: [] }; let b = null, bs = -1e9; const dam = what === 'willow' ? W.L.damSite(h.x, h.z, R + 6) : null, pond = W.L.damSite(h.x, h.z, R + 6);
+  const R = S.HOME_R[h.lv], me = { x: 0, z: 0, i: k.i, glow: 999, boons: [] }; let b = null, bs = -1e9; const dam = what === 'willow' ? S.damFor(W, h) : null, pond = S.damFor(W, h);
   for (let i = 0; i < 46; i++) { const a = W.R() * 6.283, r = 4.5 + W.R() * (R - 5.2), x = h.x + Math.cos(a) * r, z = h.z + Math.sin(a) * r; me.x = x; me.z = z; if (S.canPlace(W, me, what, x, z)) continue; let s = W.R() * 3 - Math.abs(r - R * .6) * .1; if (dam) s -= Math.sqrt((dam.x - x) ** 2 + (dam.z - z) ** 2) * .4; if (what !== 'willow' && pond) { const c = Math.round(z / T.CELL) * T.N + Math.round(x / T.CELL); if (pond.cells.includes(c)) s -= 30; } if (s > bs) { bs = s; b = { x, z }; } }
   return bs > -20 ? b : null;
 }

@@ -198,14 +198,18 @@ function stepAnimal(W, a) {
 const pondOf = (W, h) => { for (const p of W.ponds) if (p.lv > .5 && touches(W, h, p)) return p; return null; };
 
 /* ---- the beavers' dams ---- */
+/* the best place beavers of this home could dam: never on a pond that is there, never drowning a lantern */
+function damFor(W, h) {
+  const hs = W.homes.includes(h) ? W.homes : W.homes.concat(h);
+  return W.L.damSite(h.x, h.z, HOME_R[h.lv] + 6, (x, z) => W.ponds.some((p) => (p.f.x - x) ** 2 + (p.f.z - z) ** 2 < 200) || hs.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < (o === h ? 9 : 50)),
+    (f) => !f.cells.some((c) => { const cx = (c % TWL.N) * TWL.CELL, cz = ((c / TWL.N) | 0) * TWL.CELL; return hs.some((o) => (cx - o.x) ** 2 + (cz - o.z) ** 2 < 12); }) && !W.ponds.some((p) => f.cells.some((c) => p.set.has(c))));
+}
 function stepDams(W) {
   for (const h of W.homes) { const b = W.an.filter((a) => a.h === h.id && a.st === 'home' && a.k === 'beaver'); if (!b.length) continue;
     let mine = W.ponds.filter((p) => p.h === h.id).length; if (mine >= Math.min(2, b.length)) continue;
     if (W.ponds.some((p) => !p.keep && touches(W, h, p))) { const p = W.ponds.find((q) => !q.keep && touches(W, h, q)); p.h = h.id; p.keep = 1; continue; }
     if (mine && b.length < 2) continue;
-    const f = W.L.damSite(h.x, h.z, HOME_R[h.lv] + 6, (x, z) => W.ponds.some((p) => (p.f.x - x) ** 2 + (p.f.z - z) ** 2 < 200) || W.homes.some((o) => { if (o === h) return false; return (o.x - x) ** 2 + (o.z - z) ** 2 < 50; }) || (h.x - x) ** 2 + (h.z - z) ** 2 < 9);
-    if (!f || f.cells.some((c) => W.homes.some((o) => ((c % TWL.N) * TWL.CELL - o.x) ** 2 + (((c / TWL.N) | 0) * TWL.CELL - o.z) ** 2 < 12))) continue;
-    if (W.ponds.some((p) => f.cells.some((c) => p.set.has(c)))) continue;
+    const f = damFor(W, h); if (!f) continue;
     W.ponds.push({ id: W.nid++, h: h.id, si: f.si, pi: f.pi, f, set: new Set(f.cells), lv: 0, keep: 1, near: {} }); ev(W, 'dam', { k: h.k, x: f.x, z: f.z, m: Math.round(f.area) });
   }
   for (let i = W.ponds.length - 1; i >= 0; i--) { const p = W.ponds[i], h = byId(W.homes, p.h); p.keep = h && W.an.some((a) => a.h === h.id && a.st === 'home' && a.k === 'beaver') ? 1 : 0; const was = p.lv; p.lv = TWL.clamp(p.lv + (p.keep ? .5 / 14 : -.5 / 40), 0, 1); if (p.lv <= 0 && !p.keep) { ev(W, 'burst', { x: p.f.x, z: p.f.z, k: h ? h.k : -1 }); W.ponds.splice(i, 1); }
@@ -291,6 +295,6 @@ function step(W) {
 /* final order: points, then animals living with you, then led home */
 function standings(W) { const n = (k) => W.an.filter((a) => a.st === 'home' && (byId(W.homes, a.h) || {}).k === k.i).length; return W.k.slice().sort((a, b) => b.pts - a.pts || n(b) - n(a) || b.led - a.led || a.i - b.i); }
 const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, pondRoom, settle, leave,
-  DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, DREAMS, DK, dreamN, offerDreams, TITLES, TK, TITLE_PTS, COLORS, NAMES };
+  DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, DREAMS, DK, dreamN, offerDreams, damFor, TITLES, TK, TITLE_PTS, COLORS, NAMES };
 root.TWSim = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

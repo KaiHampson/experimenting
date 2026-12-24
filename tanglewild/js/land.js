@@ -85,7 +85,7 @@ function make(seed) {
   const damCache = new Map();
   const floodC = (si, pi) => { const k = si * 1000 + pi; if (!damCache.has(k)) damCache.set(k, L.flood(si, pi)); return damCache.get(k); };
   L.floodC = floodC;
-  L.damSite = (x, z, reach, taken) => { let best = null, bs = -1; for (let si = 1; si < streams.length; si++) { const P = streams[si].pts; for (let pi = 2; pi < P.length - 2; pi++) { const d = Math.sqrt((P[pi].x - x) ** 2 + (P[pi].z - z) ** 2); if (d > (reach || 13)) continue; if (taken && taken(P[pi].x, P[pi].z)) continue; const f = floodC(si, pi); if (!f) continue; const s = f.area - d * 1.5; if (s > bs) { bs = s; best = f; } } } return best; };
+  L.damSite = (x, z, reach, taken, fine) => { let best = null, bs = -1; for (let si = 1; si < streams.length; si++) { const P = streams[si].pts; for (let pi = 2; pi < P.length - 2; pi++) { const d = Math.sqrt((P[pi].x - x) ** 2 + (P[pi].z - z) ** 2); if (d > (reach || 13)) continue; if (taken && taken(P[pi].x, P[pi].z)) continue; const f = floodC(si, pi); if (!f) continue; const s = f.area - d * 1.5; if (s > bs && (!fine || fine(f))) { bs = s; best = f; } } } return best; };
   /* 4. scenery, seed flowers, old stones, starts, fords */
   L.trees = []; L.rocks = []; L.ferns = [];
   for (let k = 0; k < 5200 && L.trees.length < 760; k++) {
