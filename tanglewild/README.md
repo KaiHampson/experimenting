@@ -6,13 +6,19 @@ Play it: https://claude.ai/artifact/SZiZDDDFdGixHdZqMM6ccf (private until its ow
 
 ## The rules
 
-1. **Light a lantern.** The land in its light is yours. The first is free.
-2. **Plant what animals want:** meadows, berries, groves, willows and dens. You never place animals. They move in when a home has what they want, or you call one (hold E) and lead it home.
-3. **At dusk every happy animal pays its points**, and in winter it pays double.
-4. **Rivals can call your animals away**, but not while you stand near. Clap (Space) to stop them.
-5. **Choose a dream**, a goal of your own such as fox country, three dams or a career of stealing. Reach it for its points, then choose another.
+1. **Light a lantern.** The land in its light is yours to plant, dig and paint. The first is free.
+2. **Every creature wants something:** plants, a kind of ground, water, high ground or friends. Each needs its own share. You never place creatures. Give one all it wants and it moves in, or call it (hold E) and lead it home.
+3. **At dusk every happy grown creature pays its points**, from 1 to 10, and in winter it pays double.
+4. **Rivals can call your creatures away**, but not while you stand near. Clap (Space) to stop them.
+5. **Choose a dream**, a goal of your own. Reach it for its points, then choose another.
 
-The rest follows from those: beavers dam real streams and flood low ground, so every valley makes different ponds; ponds bring herons, otters and bears; foxes need rabbits; wolves need deer and scare your rivals' animals; summer needs water and winter needs shelter.
+**Shaping the land.** Dig pools, raise, lower, smooth or flatten ground, and paint clover, sand, moss, frost, ember or gloam. Each ground has its own plants and creatures.
+
+**Creatures come in steps.** Visitors look around with a bubble showing what they still want. Residents stay while their wants are met. Two happy ones in a bright home may raise young. A grown creature can be given one of six elements from a special plant, which changes how it looks for good. None has an element to begin with.
+
+**The valley book** (B) lists all 90 creatures with their wants, a turning model you can animate, and what each element would look like. Click Follow to keep one's wants on your home panel.
+
+Beavers (Logsnouts) dam real streams and flood low ground, so every valley makes different ponds. Summer needs water and winter needs shelter.
 
 A game is 12 days of a minute each, in four seasons. There is also an 8 and a 20 minute game, and Free roam with no rivals or end.
 
@@ -29,14 +35,19 @@ Up to four keepers. Computer keepers fill empty seats, a friend can join a game 
 | File | What |
 |---|---|
 | `js/land.js` | The valley from a seed: hills, river, streams, fords, and where a dam would flood |
+| `js/kinds.js` | The 90 creatures: what each wants, what it pays, how it moves |
 | `js/sim.js` | All the rules, ten steps a second, no drawing |
 | `js/ai.js` | Computer keepers. They only walk, hold and plant, exactly like a person |
 | `js/net.js` | Playing together: the host shares the valley in messages under 4 KB |
 | `js/view.js` | Drawing with three.js: ground, water, light, seasons, effects |
 | `js/game.js`, `index.html` | Controls, HUD, menus |
 | `js/tutorial.js` | The guided first walk |
+| `js/beast.js`, `js/anim.js` | Drawing and moving the creatures: gaits, eating, sleeping, blinking, elements |
+| `js/beasts/` | One model file per creature, loaded when first needed |
+| `js/faces.js` | The creature pictures, photographed by `tools/faces.html` |
 | `js/audio.js` | Every sound and the music, made in code |
-| `blender/build.py` | Builds all models in Blender from code, and writes `js/models.js` and `blender/tanglewild.glb` |
+| `blender/build.py` | Builds the plants, props and keepers in Blender from code, and writes `js/models.js` and `blender/tanglewild.glb` |
+| `blender/make.py`, `blender/real.py`, `blender/c_*.py` | Build the creatures in Blender from code: one smooth skin each, with real eyes, lids, jaws, teeth, tongues, noses and ears |
 
 Everything is drawn in code. No downloaded or stock assets.
 
@@ -53,6 +64,12 @@ node tools/playtest.js 60 brains
 ```
 ```bash
 node tools/net-check.js
+```
+```bash
+node tools/motion-check.js
+```
+```bash
+node tools/newcomer.js 16
 ```
 
 `brains` pits two careful planners with slow hands against two quick hands that plan badly. The planners should win a bit more than half.
