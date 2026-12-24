@@ -44,6 +44,20 @@ const TITLES = {
   lead:  { n: 'Shepherd', d: 'most animals led home' },
   roam:  { n: 'Wanderer', d: 'most old stones found' },
 };
+/* dreams: a goal you pick for yourself. Reach it for its points, then dream again. */
+const cnt = (q) => (W, k) => { let n = 0; for (const a of W.an) if (a.k === q && (a.st === 'home' || a.st === 'hunt')) { const h = byId(W.homes, a.h); if (h && h.k === k.i) n++; } return n; };
+const DREAMS = {
+  warren: { n: 'Rabbit country', d: '8 rabbits living with you', need: 8, pts: 25, i: 'rabbit', f: cnt('rabbit') }, herd: { n: 'The great herd', d: '6 deer living with you', need: 6, pts: 40, i: 'deer', f: cnt('deer') },
+  hollow: { n: 'Fox hollow', d: '4 foxes living with you', need: 4, pts: 45, i: 'fox', f: cnt('fox') }, marsh: { n: 'Heron marsh', d: '4 herons living with you', need: 4, pts: 35, i: 'heron', f: cnt('heron') },
+  play: { n: 'Otter play', d: '3 otters living with you', need: 3, pts: 45, i: 'otter', f: cnt('otter') }, bears: { n: 'Bear country', d: '3 bears living with you', need: 3, pts: 60, i: 'bear', f: cnt('bear') },
+  pack: { n: 'The pack', d: '3 wolves living with you', need: 3, pts: 60, i: 'wolf', f: cnt('wolf') }, crown: { n: 'The white stag', d: 'Give the white stag a home', need: 1, pts: 45, i: 'stag', f: cnt('stag') },
+  lodges: { n: 'Three dams', d: 'Beavers keeping 3 ponds for you', need: 3, pts: 50, i: 'beaver', f: (W, k) => W.ponds.filter((p) => p.lv > .7 && (byId(W.homes, p.h) || {}).k === k.i).length },
+  kinds: { n: 'Everyone welcome', d: '7 kinds of animal at once', need: 7, pts: 45, i: 'lantern1', f: (W, k) => KK.filter((q) => cnt(q)(W, k) > 0).length }, lands: { n: 'A lit valley', d: '5 lanterns of your own', need: 5, pts: 40, i: 'lantern1', f: (W, k) => W.homes.filter((h) => h.k === k.i).length },
+  beacon: { n: 'Beacon', d: '2 full-bright lanterns', need: 2, pts: 45, i: 'lantern3', f: (W, k) => W.homes.filter((h) => h.k === k.i && h.lv > 2).length }, stones: { n: 'Pilgrim', d: 'Visit all 5 old stones', need: 5, pts: 30, i: 'shrine', f: (W, k) => k.nfound },
+  thief: { n: 'Sweet talker', d: 'Lead home 4 animals taken from rivals', need: 4, pts: 40, i: 'fox', f: (W, k) => k.stats.stolen - (k.dm || 0), rel: (k) => k.stats.stolen }, guide: { n: 'Pied piper', d: 'Lead 8 animals home from now on', need: 8, pts: 35, i: 'deer', f: (W, k) => k.led - (k.dm || 0), rel: (k) => k.led },
+};
+const DK = Object.keys(DREAMS), dreamN = (W, k, id) => Math.max(0, Math.min(DREAMS[id].need, DREAMS[id].f(W, k)));
+function offerDreams(W, k) { const pool = DK.filter((d) => !k.dreamt.includes(d) && !(W.k.length < 2 && d === 'thief') && !(d === 'crown' && !W.an.some((a) => a.k === 'stag' && a.st !== 'home')) && (DREAMS[d].rel || dreamN(W, k, d) < DREAMS[d].need * .7)); k.doffer = []; while (k.doffer.length < 3 && pool.length) k.doffer.push(pool.splice((W.R() * pool.length) | 0, 1)[0]); if (!k.doffer.length) k.doffer = null; }
 const TK = Object.keys(TITLES), TITLE_PTS = 8, STAG_FEAT = 0;
 const COLORS = ['#ff8a3c', '#37b6ff', '#c06bff', '#ffd23c'];
 const NAMES = ['Bramble', 'Sorrel', 'Pip', 'Wren', 'Tansy', 'Moss', 'Juniper', 'Rook'];
@@ -60,7 +74,7 @@ function create(o) {
 }
 function addKeeper(W, i, p) {
   const s = W.L.starts[i % 4];
-  const k = { i, name: p.name, hat: p.hat == null ? i : p.hat, ai: p.ai, skill: p.skill, style: p.style, x: s.x, z: s.z, dir: 0, mv: 0, ix: 0, iz: 0, hold: 0, glow: 34, pts: 0, stun: 0, clap: 0, luring: 0, lureP: 0, boons: [], offer: null, found: 0, nfound: 0, led: 0, hist: [], day: 0, B: null, stats: { home: 0, titles: 0, first: 0, planted: 0, stolen: 0, lost: 0 } };
+  const k = { i, name: p.name, hat: p.hat == null ? i : p.hat, ai: p.ai, skill: p.skill, style: p.style, x: s.x, z: s.z, dir: 0, mv: 0, ix: 0, iz: 0, hold: 0, glow: 34, pts: 0, stun: 0, clap: 0, luring: 0, lureP: 0, boons: [], offer: null, dream: null, doffer: null, dreamt: [], dt: 0, dn: 0, dm: 0, found: 0, nfound: 0, led: 0, hist: [], day: 0, B: null, stats: { home: 0, titles: 0, first: 0, planted: 0, stolen: 0, lost: 0 } };
   W.k[i] = k; return k;
 }
 const ev = (W, t, o) => { W.ev.push(Object.assign({ n: ++W.evn, t, at: W.t }, o)); if (W.ev.length > 40) W.ev.shift(); };
@@ -114,6 +128,8 @@ function canPlace(W, k, what, x, z) {
 function inPond(W, x, z) { const C = TWL.CELL, c = Math.round(z / C) * TWL.N + Math.round(x / C); for (const p of W.ponds) if (p.set.has(c)) return p; return null; }
 function op(W, ki, a) {
   const k = W.k[ki]; if (!k || W.over) return 'no'; const [t, p, x, z] = a;
+  if (t === 'dream') { const d = k.doffer && k.doffer[p]; if (d) { k.dream = d; k.doffer = null; k.dm = DREAMS[d].rel ? DREAMS[d].rel(k) : 0; k.dn = dreamN(W, k, d); ev(W, 'dream', { k: ki, d }); } return ''; }
+  if (t === 'redream') { if (!k.dream) return 'No dream yet'; if (k.glow < 10) return 'Not enough glow'; k.glow -= 10; k.dreamt.push(k.dream); k.dream = null; offerDreams(W, k); return ''; }
   if (t === 'boon') { if (k.offer && BOONS[k.offer[p]]) { k.boons.push(k.offer[p]); ev(W, 'boon', { k: ki, b: k.offer[p] }); k.offer = null; } return ''; }
   if (t === 'emote') { ev(W, 'emote', { k: ki, e: clampI(p, 0, 5) }); return ''; }
   if (k.stun > 0) return 'Stunned';
@@ -197,7 +213,13 @@ function stepDams(W) {
 }
 
 /* ---- a tick ---- */
+function stepDream(W, k) {
+  k.dt += DT; if (k.dt < 1) return; k.dt = 0; if (W.noDream) return;
+  if (!k.dream) { if (!k.doffer && (k.dw = (k.dw || 0) + 1) > 7 && W.homes.some((h) => h.k === k.i)) { k.dw = 0; offerDreams(W, k); } return; }
+  k.dn = dreamN(W, k, k.dream); if (k.dn >= DREAMS[k.dream].need) { const D = DREAMS[k.dream]; k.pts += D.pts; k.stats.dream = (k.stats.dream || 0) + D.pts; k.stats.dreams = (k.stats.dreams || 0) + 1; ev(W, 'dreamt', { k: k.i, d: k.dream, p: D.pts, x: k.x, z: k.z }); k.dreamt.push(k.dream); k.dream = null; k.dw = 0; }
+}
 function stepKeeper(W, k) {
+  stepDream(W, k);
   if (k.stun > 0) { k.stun -= DT; k.mv = 0; } if (k.clap > 0) k.clap -= DT;
   if (k.ai || k.auto) { let x = k.ix, z = k.iz; const l = Math.sqrt(x * x + z * z); if (l > 1) { x /= l; z /= l; } moveKeeper(W, k, x, z, DT); }
   // seed flowers
@@ -269,6 +291,6 @@ function step(W) {
 /* final order: points, then animals living with you, then led home */
 function standings(W) { const n = (k) => W.an.filter((a) => a.st === 'home' && (byId(W.homes, a.h) || {}).k === k.i).length; return W.k.slice().sort((a, b) => b.pts - a.pts || n(b) - n(a) || b.led - a.led || a.i - b.i); }
 const api = { create, addKeeper, step, op, canPlace, price, supply, allocate, fits, missing, homeAt, inPond, season, leaders, income, moveKeeper, lureTime, standings, dist, byId, ev, spawn, has, touches, pondRoom, settle, leave,
-  DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, TITLES, TK, TITLE_PTS, COLORS, NAMES };
+  DT, DAY, REACH, SPEED, SEASONS, HOME_R, HOME_GAP, WORKS, WK, KINDS, KK, BOONS, DREAMS, DK, dreamN, offerDreams, TITLES, TK, TITLE_PTS, COLORS, NAMES };
 root.TWSim = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -49,6 +49,7 @@ function plan(W, k, B) {
 }
 function think(W, k) {
   let B = k.B; if (!B || B.k !== k.skill) { const n = k.style || ORDER[k.i % 4]; B = k.B = { st: STYLES[n], sk: Object.assign({}, SKILL[k.skill == null ? 1 : k.skill], k.tune), k: k.skill, wait: 1 + k.i * .7, g: null, gt: 0, alarm: 0 }; }
+  if (k.doffer) { B.od = (B.od || 0) + S.DT; if (B.od > 3) { B.od = 0; let b = 0, bs = -1; k.doffer.forEach((d, i) => { const D = S.DREAMS[d], v = (S.dreamN(W, { ...k, dm: D.rel ? D.rel(k) : 0 }, d) / D.need + .15) * D.pts; if (v > bs) { bs = v; b = i; } }); S.op(W, k.i, ['dream', b]); } }
   if (k.offer) { B.ob = (B.ob || 0) + S.DT; if (B.ob > 2) { B.ob = 0; const w = { swift: 5, thumb: 3, thrift: 5, song: 3, roots: 3, glow: 5, flock: 1, thunder: 1 }; let b = 0; k.offer.forEach((o, i) => { if (w[o] > w[k.offer[b]]) b = i; }); S.op(W, k.i, ['boon', b]); } }
   if (k.stun > 0) { k.ix = k.iz = 0; k.hold = 0; return; }
   // somebody is calling one of mine, or a wolf is coming
