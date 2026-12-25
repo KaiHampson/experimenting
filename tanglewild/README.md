@@ -7,14 +7,17 @@ Play it: https://claude.ai/artifact/SZiZDDDFdGixHdZqMM6ccf (private until its ow
 ## The rules
 
 1. **Light a lantern.** The land in its light is yours to plant, dig and paint. The first is free.
-2. **Every creature wants something:** plants, a kind of ground, water, high ground or friends. Each needs its own share. You never place creatures. Give one all it wants and it moves in, or call it (hold E) and lead it home.
-3. **At dusk every happy grown creature pays its points**, from 1 to 10, and in winter it pays double.
-4. **Rivals can call your creatures away**, but not while you stand near. Clap (Space) to stop them.
-5. **Choose a dream**, a goal of your own. Reach it for its points, then choose another.
+2. **Every creature wants something:** plants, a kind of ground, water, high ground or friends. Each needs its own share. Small ones find a good home by themselves. Fetch the rest: throw bubbles (E), then walk them home on a string or send them by balloon (G).
+3. **A welcome makes a creature yours for good.** Press E as each of three rings closes to start it off happier. Residents never leave and nobody can take them.
+4. **At dusk every grown resident pays its points**, 1 to 10, scaled by its satisfaction: its wants, comfort, company and play (V). Winter pays double.
+5. **Clap (Space) to pop rivals' bubbles, balloons and welcomes.** They can pop yours. A creature popped loose is anyone's.
+6. **Choose a dream**, a goal of your own. Reach it for its points, then choose another.
 
 **Shaping the land.** Dig pools, raise, lower, smooth or flatten ground, and paint clover, sand, moss, frost, ember or gloam. Each ground has its own plants and creatures.
 
-**Creatures come in steps.** Visitors look around with a bubble showing what they still want. Residents stay while their wants are met. Two happy ones in a bright home may raise young. A grown creature can be given one of six elements from a special plant, which changes how it looks for good. None has an element to begin with.
+**Eight lands.** Heartmeadow lies in the middle and seven others lie around it in a new order each game: the Mirrors, Mossmire, Sunpan, the Hush, Emberfold, Duskhollow and High Shelf. Each has its own ground and its own wild creatures, about 120 in all, and the best ones live far out. Press M for the map.
+
+**Growing.** Two satisfied residents in a bright home may raise young. A grown creature can be given one of six elements from a special plant, which changes how it looks for good. None has an element to begin with.
 
 **The valley book** (B) lists all 90 creatures with their wants, a turning model you can animate, and what each element would look like. Click Follow to keep one's wants on your home panel.
 
