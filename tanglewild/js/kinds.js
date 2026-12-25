@@ -125,7 +125,13 @@ const ELEM = {
   bloom: { n: 'Bloom', from: ['bells'], c: '#ff8fb8' }, tide: { n: 'Tide', from: ['lily', 'coral'], c: '#3fc4ff' }, sun: { n: 'Sun', from: ['spike'], c: '#ffc53d' },
   frost: { n: 'Frost', from: ['crystal'], c: '#a8e6ff' }, ember: { n: 'Ember', from: ['vent'], c: '#ff6a2a' }, gloam: { n: 'Gloam', from: ['caps'], c: '#b07aff' },
 };
+/* the eight lands. Each creature lives wild in the land of its group */
+const LANDS = [['Heartmeadow', 'Soft clover and easy company'], ['The Mirrors', 'A hundred ways to get wet'], ['Mossmire', 'Every step squelches'], ['Sunpan', 'Warm sand, long shadows'], ['The Hush', 'Snow that never melts'], ['Emberfold', 'Mind the cracks'], ['Duskhollow', 'It glows when you look away'], ['High Shelf', 'Hills with their heads up']], LG = ['meadow', 'water', 'marsh', 'sand', 'frost', 'ember', 'gloam', 'sky'];
+const GUESTS = { sky: ['glasshorn', 'fernwing', 'pony', 'caplet', 'hushwing', 'deer'], ember: ['prickler', 'badger'], gloam: ['raccoon', 'lampbeetle', 'badger'], marsh: ['heron', 'raccoon', 'beaver'], sand: ['trumpalo', 'rabbit'], frost: ['caplet', 'badger'], water: ['croakus', 'dragonskim'], meadow: ['redpanda', 'capybara'] };
+const NATIVES = LG.map((g) => Object.keys(KINDS).filter((k) => KINDS[k].g === g && !KINDS[k].rare).map((k) => [k, 1]).concat((GUESTS[g] || []).map((k) => [k, .4])));
+const PET = 'Pim Biscuit Tully Moss Clover Pebble Fidget Nutmeg Waffle Juno Pickle Button Marlow Sprig Dumpling Otis Fern Poppy Tango Ziggy Mabel Crumpet Bean Olive Rolo Hazel Twig Muffin Bramble Pip Noodle Saffron Teddy Maple Gizmo Plum Dot Barnaby Sorrel Tofu Willow Peanut Magpie Rusty Figgy Lupin Doodle Basil Honey Skipper Ember Truffle Winnie Acorn Mango Bubbles Thistle Ginger Nugget Percy Daisy Sage Bumble Cricket Oats Penny Radish Toast Flick Cocoa Banjo Turnip Misty Jasper Pudding Kipper Tansy Hopper Quill Rhubarb Merry Snug Tumble Freckle Ollie Pippin Socks Wren Bingo Chutney Fennel Goose Ivy Jelly Kiki Lark'.split(' ');
+const petName = (id) => PET[((id % 8000) * 37 + 11) % PET.length], hitsFor = (k) => { const p = KINDS[k].pts; return p < 4 ? 1 : p < 8 ? 2 : 3; };
 const wantName = (n, v) => WORKS[n] ? (v > 1 ? v + ' × ' : '') + WORKS[n].n : KINDS[n] ? (v > 1 ? v + ' ' : 'a ') + KINDS[n].n + (v > 1 ? 's' : '') : n === 'hill' ? 'Ground ' + v + ' m above the lantern' : n === 'room' ? 'Room for one more' : RES[n][0] + ' ' + v + ' m²';
-const api = { WORKS, WK: Object.keys(WORKS), GROUND, TOOLS, TOOL, RES, GROUPS, ELEM, EK: Object.keys(ELEM), KINDS, KK: Object.keys(KINDS), wantName };
+const api = { LANDS, LG, NATIVES, petName, hitsFor, WORKS, WK: Object.keys(WORKS), GROUND, TOOLS, TOOL, RES, GROUPS, ELEM, EK: Object.keys(ELEM), KINDS, KK: Object.keys(KINDS), wantName };
 root.TWKinds = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

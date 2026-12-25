@@ -54,10 +54,26 @@ function shaping(L) {
     }
     settlePools(x, z, r); L.ver++; damCache_(L); };
   L.shape = (t, x, z, s) => { L.log.push([t, x, z, s]); L.stroke(t, x, z, s); };
-  L.reset = () => { h.set(base); g.fill(0); pl.fill(NOPOOL); L.log = []; L.ver++; damCache_(L); };
+  L.reset = () => { h.set(base); g.set(L.g0); pl.set(L.pl0); L.log = []; L.ver++; damCache_(L); };
 }
 const damCache_ = (L) => { if (L.damCache) L.damCache.clear(); };
 
+/* the lands: the Heartmeadow in the middle and seven wild ones round it, in an order the seed decides. Centres are written out so that no page needs trig. */
+const REG = ['meadow', 'water', 'marsh', 'sand', 'frost', 'ember', 'gloam', 'sky'], RING = [[1, 0], [.6235, .7818], [-.2225, .9749], [-.901, .4339], [-.901, -.4339], [-.2225, -.9749], [.6235, -.7818]], NATIVE = [1, 3, 3, 2, 4, 5, 6, 1], COVER = [.6, .58, .4, .37, .37, .39, .39, .56];
+function lands(L, r) {
+  const seed = L.seed, ord = [1, 2, 3, 4, 5, 6, 7]; for (let k = 0; k < 60; k++) { for (let i = 6; i > 0; i--) { const j = (r() * (i + 1)) | 0, t = ord[i]; ord[i] = ord[j]; ord[j] = t; } const a = ord.indexOf(4), b = ord.indexOf(5), d = Math.abs(a - b); if (d !== 1 && d !== 6) break; }
+  L.regC = [{ x: SIZE / 2, z: SIZE / 2 }]; ord.forEach((g, i) => { L.regC[g] = { x: SIZE / 2 + RING[i][0] * 80, z: SIZE / 2 + RING[i][1] * 80 }; });
+  const reg = L.reg = new Uint8Array(N * N); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const x0 = i * CELL, z0 = j * CELL, x = x0 + (fbm(x0 / 24, z0 / 24, seed + 700, 3) - .5) * 34, z = z0 + (fbm(x0 / 24, z0 / 24, seed + 740, 3) - .5) * 34; let b = 0; if ((x - SIZE / 2) ** 2 + (z - SIZE / 2) ** 2 > 57 * 57) { let bd = 1e9; for (let g = 1; g < 8; g++) { const c = L.regC[g], d = (c.x - x) ** 2 + (c.z - z) ** 2; if (d < bd) { bd = d; b = g; } } } reg[j * N + i] = b; }
+  L.regAt = (x, z) => reg[clamp(Math.round(z / CELL), 0, N - 1) * N + clamp(Math.round(x / CELL), 0, N - 1)];
+}
+/* the High Shelf is all round hills */
+function hills(L, r) { for (let k = 0, n = 0; k < 300 && n < 6; k++) { const x = 26 + r() * (SIZE - 52), z = 26 + r() * (SIZE - 52), R = 11 + r() * 5, H = 4.5 + r() * 2.5; if (L.regAt(x, z) !== 7 || L.wd[Math.round(z / CELL) * N + Math.round(x / CELL)] < R * .8) continue; n++; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const d = Math.sqrt((i * CELL - x) ** 2 + (j * CELL - z) ** 2); if (d < R) { const q = j * N + i; L.h[q] += H * (1 - smooth(R * .25, R, d)) * smooth(1, 7, L.wd[q]); } } } }
+/* each land has its own ground, and the wet ones have pools */
+function nativeGround(L, r) {
+  L.lakes = []; const dig = (g, n, R) => { for (let k = 0, m = 0; k < 900 && m < n; k++) { const x = 22 + r() * (SIZE - 44), z = 22 + r() * (SIZE - 44); if (L.regAt(x, z) !== g || L.water(x, z) < R + 2.5 || L.slope(x, z) > .36 || L.edge(x, z) < 21 || L.lakes.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 17 * 17)) continue; m++; L.lakes.push({ x, z, r: R, g }); L.stroke(4, x, z, 2); for (let i = 0; i < 2; i++) { const a = x + (r() - .5) * 8, b = z + (r() - .5) * 8; if (L.water(a, b) > 8) L.stroke(4, a, b, r() < .5 ? 2 : 1); } } }; dig(1, 9, 6); dig(2, 4, 5);
+  for (let q = 0; q < N * N; q++) { const x = (q % N) * CELL, z = ((q / N) | 0) * CELL, g = L.reg[q]; if (L.pl[q] > NOPOOL || L.wd[q] < .5 || L.edge(x, z) < 3 || L.h[q] > 26) continue; if (fbm(x / 15, z / 15, L.seed + 800 + g, 3) > COVER[g]) L.g[q] = NATIVE[g]; }
+  L.base.set(L.h); L.g0 = Uint8Array.from(L.g); L.pl0 = Float32Array.from(L.pl); L.log = []; L.ver = 0;
+}
 function make(seed) {
   const L = { seed, SIZE, N, CELL }, r = rng(seed * 7919 + 13);
   /* 1. the river, north to south, and the streams that join it */
@@ -110,7 +126,7 @@ function make(seed) {
   L.riverD = (x, z) => samp(rd, x, z);
   L.slope = (x, z) => { const a = (L.at(x + 1.5, z) - L.at(x - 1.5, z)) / 3, b = (L.at(x, z + 1.5) - L.at(x, z - 1.5)) / 3; return Math.sqrt(a * a + b * b); };
   L.edge = (x, z) => Math.min(x, z, SIZE - x, SIZE - z);
-  shaping(L);
+  lands(L, r); hills(L, r); shaping(L);
   L.open = (x, z) => L.edge(x, z) > 15 && L.slope(x, z) < .62;
   /* 3. where a beaver would build: a short dam on a small stream that floods the most ground */
   L.flood = (si, pi) => {
@@ -135,25 +151,27 @@ function make(seed) {
   const floodC = (si, pi) => { const k = si * 1000 + pi; if (!damCache.has(k)) damCache.set(k, L.flood(si, pi)); return damCache.get(k); };
   L.floodC = floodC;
   L.damSite = (x, z, reach, taken, fine) => { let best = null, bs = -1; for (let si = 1; si < streams.length; si++) { const P = streams[si].pts; for (let pi = 2; pi < P.length - 2; pi++) { const d = Math.sqrt((P[pi].x - x) ** 2 + (P[pi].z - z) ** 2); if (d > (reach || 13)) continue; if (taken && taken(P[pi].x, P[pi].z)) continue; const f = floodC(si, pi); if (!f) continue; const s = f.area - d * 1.5; if (s > bs && (!fine || fine(f))) { bs = s; best = f; } } } return best; };
+  nativeGround(L, r);
   /* 4. scenery, seed flowers, old stones, starts, fords */
   L.trees = []; L.rocks = []; L.ferns = [];
   for (let k = 0; k < 5200 && L.trees.length < 760; k++) {
     const x = 5 + r() * (SIZE - 10), z = 5 + r() * (SIZE - 10), e = L.edge(x, z), d = fbm(x / 30, z / 30, seed + 200, 3), y = L.at(x, z), w = L.water(x, z);
     if (w < 1.6 || d < .5 - .3 * smooth(26, 6, e) || (e > 24 && r() > (d - .47) * 6)) continue;
+    const rg = L.regAt(x, z); if (L.poolAt(x, z) != null || r() < [0, .3, .1, .86, .35, .9, 0, .4][rg]) continue;
     let ok = true; for (let q = L.trees.length - 1; q >= 0 && q > L.trees.length - 760; q--) { const t = L.trees[q]; if ((t.x - x) ** 2 + (t.z - z) ** 2 < 5.3) { ok = false; break; } } if (!ok) continue;
     const pine = noise(x / 22, z / 22, seed + 300) + smooth(30, 8, e) * .5 > .52 + (w < 9 ? .3 : 0);
-    L.trees.push({ x, z, y, k: pine ? 0 : (r() < .3 ? 2 : 1), s: .75 + r() * .6, a: r() * 6.28 });
+    L.trees.push({ x, z, y, k: pine || rg === 4 ? 0 : (r() < .3 ? 2 : 1), s: .75 + r() * .6, a: r() * 6.28 });
   }
-  for (let k = 0; k < 330; k++) { const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12), w = L.water(x, z); if (w < -.2 || (w > 3 && r() < .55 && L.edge(x, z) > 22)) continue; L.rocks.push({ x, z, y: L.at(x, z), k: (r() * 3) | 0, s: .35 + r() * r() * 1.5, a: r() * 6.28 }); }
+  for (let k = 0; k < 330; k++) { const x = 6 + r() * (SIZE - 12), z = 6 + r() * (SIZE - 12), w = L.water(x, z); if (L.poolAt(x, z) != null || w < -.2 || (w > 3 && r() < .55 && L.edge(x, z) > 22)) continue; L.rocks.push({ x, z, y: L.at(x, z), k: (r() * 3) | 0, s: .35 + r() * r() * 1.5, a: r() * 6.28 }); }
   const far = (list, x, z, d) => list.every((o) => (o.x - x) ** 2 + (o.z - z) ** 2 > d * d);
-  L.motes = []; for (let k = 0; k < 9000 && L.motes.length < 96; k++) { const x = 16 + r() * (SIZE - 32), z = 16 + r() * (SIZE - 32); if (L.water(x, z) > 1.2 && L.slope(x, z) < .6 && far(L.motes, x, z, 11)) L.motes.push({ x, z }); }
-  L.shrines = []; for (let D = 78; L.shrines.length < 5; D -= 3) for (let k = 0; k < 400 && L.shrines.length < 5; k++) { const x = 24 + r() * (SIZE - 48), z = 24 + r() * (SIZE - 48); if (L.water(x, z) > 8 && L.slope(x, z) < .4 && far(L.shrines, x, z, D)) L.shrines.push({ x, z }); }
-  L.starts = []; const c4 = [[.3, .3], [.7, .7], [.7, .3], [.3, .7]];
-  for (const [u, v] of c4) { let b = null, bs = -1e9; for (let k = 0; k < 160; k++) { const x = u * SIZE + (r() - .5) * 56, z = v * SIZE + (r() - .5) * 56; if (!L.open(x, z) || L.water(x, z) < 3 || !far(L.starts, x, z, 58)) continue; const f = L.damSite(x, z, 20), s = -L.slope(x, z) * 20 - Math.abs(L.water(x, z) - 8) + (f ? 14 + Math.min(12, f.area / 25) : 0); if (s > bs) { bs = s; b = { x, z }; } } L.starts.push(b || { x: u * SIZE, z: v * SIZE }); }
+  L.motes = []; for (let k = 0; k < 9000 && L.motes.length < 96; k++) { const x = 16 + r() * (SIZE - 32), z = 16 + r() * (SIZE - 32); if (L.poolAt(x, z) == null && L.water(x, z) > 1.2 && L.slope(x, z) < .6 && far(L.motes, x, z, 11)) L.motes.push({ x, z }); }
+  L.shrines = []; for (let D = 78; L.shrines.length < 5; D -= 3) for (let k = 0; k < 400 && L.shrines.length < 5; k++) { const x = 24 + r() * (SIZE - 48), z = 24 + r() * (SIZE - 48); if (L.poolAt(x, z) == null && L.water(x, z) > 8 && L.slope(x, z) < .4 && far(L.shrines, x, z, D)) L.shrines.push({ x, z }); }
+  L.starts = []; const c4 = [[.35, .35], [.65, .65], [.65, .35], [.35, .65]];
+  for (const [u, v] of c4) { let b = null, bs = -1e9; for (let k = 0; k < 160; k++) { const x = u * SIZE + (r() - .5) * 40, z = v * SIZE + (r() - .5) * 40; if (!L.open(x, z) || L.regAt(x, z) || L.water(x, z) < 3 || !far(L.starts, x, z, 50)) continue; const f = L.damSite(x, z, 20), s = -L.slope(x, z) * 20 - Math.abs(L.water(x, z) - 8) + (f ? 14 + Math.min(12, f.area / 25) : 0); if (s > bs) { bs = s; b = { x, z }; } } L.starts.push(b || { x: u * SIZE, z: v * SIZE }); }
   L.fords = []; for (let k = 0; k < 5; k++) { const i = Math.round((nr - 8) * (k + .7) / 5) + 2, p = river.pts[i], q = river.pts[i + 1]; const dx = q.x - p.x, dz = q.z - p.z, l = Math.sqrt(dx * dx + dz * dz); L.fords.push({ x: p.x, z: p.z, y: p.y, nx: -dz / l, nz: dx / l }); }
   L.onFord = (x, z) => L.fords.some((f) => { const dx = x - f.x, dz = z - f.z; return Math.abs(dx * f.nx + dz * f.nz) < 8 && Math.abs(-dx * f.nz + dz * f.nx) < 2; });
   return L;
 }
-const api = { BRUSH, NOPOOL, make, SIZE, N, CELL, DAM_H, rng, noise, fbm, hash, clamp, lerp, smooth };
+const api = { REG, NATIVE, BRUSH, NOPOOL, make, SIZE, N, CELL, DAM_H, rng, noise, fbm, hash, clamp, lerp, smooth };
 root.TWLand = api; if (typeof module !== 'undefined') module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
